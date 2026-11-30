@@ -59,7 +59,7 @@ A failing check names the file to edit. When an agent breaks a rule that nothing
 
 ## Agent skills
 
-`.agents/skills/` holds only skills written for this repo; generic skills are installed globally. `verify-blip` launches its own server on a free loopback port, relays a message between two real WebSocket clients, checks Origin refusal, `/` and `/test`, and runs the race tests and lint. Run `.agents/skills/verify-blip/scripts/verify.sh all` and read its exit status. Evidence goes to `/tmp/blip-verify/<run>/`.
+`.agents/skills/` holds only skills written for this repo; generic skills are installed globally. Claude Code reads skills only from `.claude/skills/`, so each skill there is a relative symlink to its directory in `.agents/skills/` (`.claude/skills/verify-blip` -> `../../.agents/skills/verify-blip`). A new skill needs both: its directory in `.agents/skills/` and its link in `.claude/skills/`. `verify-blip` launches its own server on a free loopback port, relays a message between two real WebSocket clients, checks Origin refusal, `/` and `/test`, and runs the race tests and lint. Run `.agents/skills/verify-blip/scripts/verify.sh all` and read its exit status. Evidence goes to `/tmp/blip-verify/<run>/`.
 
 ## Cursor Cloud specific instructions
 
