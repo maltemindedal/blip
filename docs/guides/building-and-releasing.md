@@ -22,7 +22,7 @@ go build -o bin\blip.exe .\cmd\server    # Windows PowerShell
 
 ## Cross-compile
 
-The server is pure Go with one dependency, so cross-compiling needs no toolchain beyond Go itself.
+The server is pure Go with one direct dependency, so cross-compiling needs no toolchain beyond Go itself.
 
 ```bash
 make build-linux           # bin/linux/blip-amd64

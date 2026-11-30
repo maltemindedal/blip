@@ -40,7 +40,7 @@ A failing check names the file to edit. When an agent breaks a rule that nothing
 | A guard test (its comment says it `pins`, `guards` or `enforces`) fails under the bug it guards | `TestEveryGuardTestHasAMutant` and `TestGuardTestsKillTheirMutants` in `internal/mutation`, without `-race`; see `docs/guides/testing.md` |
 | Docs mirror code: the Go version in `go.mod`, tool pins in `ci.yml`, each env var the code reads (configuration reference, `.env.example`, `docker-compose.yml`, the test file beside its reader), named tests and helpers, Makefile targets | `TestGoVersionAgreesWithGoMod` and CI's `docker` job (`GOTOOLCHAIN=local`); `TestToolPinsAgreeWithCI`; `TestEnvVarsAreMirrored`; `TestDocIdentifiersExist`; `TestMakefileDocumentedTargetsHaveRules`, `TestMakefileDryRunsEveryDocumentedTarget` (skipped without `make`) |
 | `go.mod` and `go.sum` are tidy | CI's `test` job |
-| The only module dependency is `github.com/gorilla/websocket`, test-only and `golang.org/x/*` modules included, as the README states | Nothing: judgment |
+| The only direct module dependency is `github.com/gorilla/websocket`, and the only indirect one is the `golang.org/x/net` it requires; no other module, test-only and other `golang.org/x/*` modules included, as the README states | Nothing: judgment |
 | The constants table in `docs/reference/configuration.md` and the performance table in `docs/architecture/overview.md` match the code; the rules below | Nothing: judgment |
 
 ## Judgment rules
