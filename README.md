@@ -1,6 +1,6 @@
 # Blip
 
-A small WebSocket broadcast server in Go — one binary, one dependency, no database.
+A small WebSocket broadcast server in Go — one binary, one direct dependency, no database.
 
 [![CI Pipeline](https://github.com/maltemindedal/blip/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/maltemindedal/blip/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)

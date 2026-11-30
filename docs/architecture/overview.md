@@ -1,7 +1,7 @@
 # Architecture Overview
 
-Blip is a single-process, in-memory WebSocket broadcast server: one binary, one dependency
-(`gorilla/websocket`), no database, no message history, no authentication. Everything below explains
+Blip is a single-process, in-memory WebSocket broadcast server: one binary, one direct dependency
+(`gorilla/websocket`, which brings in `golang.org/x/net` for its proxy dialer), no database, no message history, no authentication. Everything below explains
 how the pieces fit and why they are shaped that way.
 
 ## System context
