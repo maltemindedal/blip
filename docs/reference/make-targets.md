@@ -23,15 +23,16 @@ targets work identically on Windows, macOS, and Linux. GNU Make is required on W
 | `build-all`           | All six cross-compile targets                                            |
 | `release`             | `clean fmt vet lint test`, then trimmed, stripped static builds plus SHA256 checksums |
 | `list-platforms`      | `go tool dist list`                                                       |
-| `clean`               | Delete `bin/` and run `go clean -cache -testcache -modcache`              |
+| `clean`               | Delete only the build directory (`./bin` by default)                      |
 
 All builds stamp `main.Version`, `main.Commit`, and `main.BuildTime` via `-ldflags`. The `main`
 package declares all three (`cmd/server/main.go`) and logs them on startup, so the stamped values
 show up in the first log line. `release` additionally passes `-s -w` to strip the symbol table and
 DWARF data.
 
-> **Note:** `clean` purges the module cache for every Go project on the machine, not just this one.
-> The next build re-downloads dependencies.
+`all`, `ci-local`, and `release` start with `clean`. On Windows and Unix, all four targets
+preserve Go's shared build, test, and module caches. The three aggregate targets pass
+`-count=1` to run tests afresh even when the compiled packages are cached.
 
 ## Run
 

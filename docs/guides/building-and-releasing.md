@@ -68,8 +68,8 @@ bin/
 
 Verify with `sha256sum -c checksums.txt` (`shasum -a 256 -c` on macOS).
 
-> **Note:** `make clean` — which `release` runs first — wipes the shared Go module, build, and test
-> caches for every project on the machine, so the next build is slow.
+`make release` starts by removing `bin/` so stale files stay out of the checksums.
+Go can reuse its shared build, test, and module caches.
 
 ### Version stamping
 

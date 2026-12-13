@@ -79,24 +79,25 @@ else
 	@echo "Binary built: $(BUILD_DIR)/$(BINARY)"
 endif
 
-## clean: Remove build artifacts and temporary files
+## clean: Remove only the build directory and preserve shared Go caches
 clean:
 ifeq ($(OS),Windows_NT)
 	Write-Host "Cleaning up..."
 	if (Test-Path $(BUILD_DIR)) { Remove-Item -Recurse -Force $(BUILD_DIR) }
-	go clean -cache -testcache -modcache
 	Write-Host "Clean completed"
 else
 	@echo "Cleaning up..."
 	@rm -rf $(BUILD_DIR)
-	@go clean -cache -testcache -modcache
 	@echo "Clean completed"
 endif
+
+# Aggregate gates always execute tests, even when Go can reuse the binaries.
+all ci-local release: FRESH_TESTS := -count=1
 
 ## test: Run all tests
 test:
 	@echo "Running tests..."
-	go test -v -race ./...
+	go test -v -race $(FRESH_TESTS) ./...
 
 ## test-unit: Run unit tests only (the package-internal tests in ./internal/...)
 test-unit:
@@ -111,7 +112,7 @@ test-integration:
 ## test-coverage: Run tests with coverage report
 test-coverage:
 	@echo "Running tests with coverage..."
-	go test -race -coverpkg=./cmd/...,./internal/... -coverprofile=$(COVERAGE_FILE) ./...
+	go test -race $(FRESH_TESTS) -coverpkg=./cmd/...,./internal/... -coverprofile=$(COVERAGE_FILE) ./...
 	go tool cover -html=$(COVERAGE_FILE) -o $(COVERAGE_HTML)
 	@echo "Coverage report generated: $(COVERAGE_HTML)"
 	go tool cover -func=$(COVERAGE_FILE)
