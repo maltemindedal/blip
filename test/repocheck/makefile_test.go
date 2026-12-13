@@ -89,6 +89,47 @@ func TestMakefileDryRunsEveryDocumentedTarget(t *testing.T) {
 	}
 }
 
+// TestMakefilePreservesGoCaches checks the commands printed for both shells.
+// It does not execute the recipes or inspect scripts they might call.
+func TestMakefilePreservesGoCaches(t *testing.T) {
+	t.Parallel()
+	if _, err := exec.LookPath("make"); err != nil {
+		t.Skip("make is not on PATH")
+	}
+	for _, platform := range []struct{ os, remove string }{
+		{"Unix", "rm -rf ./bin"},
+		{"Windows_NT", "Remove-Item -Recurse -Force ./bin"},
+	} {
+		for _, target := range []string{
+			"clean", "all", "ci-local", "release",
+			"test all", "test release", "test-coverage ci-local", "all FRESH_TESTS=",
+		} {
+			t.Run(platform.os+"/"+target, func(t *testing.T) {
+				ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+				defer cancel()
+				// Supply stamps so neither shell needs to run during expansion.
+				//nolint:gosec // platforms and targets are literals above
+				cmd := exec.CommandContext(ctx, "make", "-n", "OS="+platform.os,
+					"VERSION=dev", "COMMIT=unknown", "BUILD_TIME=test")
+				cmd.Args = append(cmd.Args, strings.Fields(target)...)
+				cmd.Dir = repoRoot(t)
+				// Test the defaults even when a parent make overrides BUILD_DIR.
+				cmd.Env = append(cmd.Environ(), "MAKEFLAGS=", "GNUMAKEFLAGS=", "MFLAGS=")
+				out, err := cmd.CombinedOutput()
+				if err != nil {
+					t.Fatalf("make -n %s failed (%v): %s", target, err, lastLine(out))
+				}
+				if target != "clean" && !strings.Contains(string(out), "-race -count=1 ") {
+					t.Errorf("Makefile: %s should run fresh tests:\n%s", target, out)
+				}
+				if !strings.Contains(string(out), platform.remove) || strings.Contains(string(out), "go clean") {
+					t.Errorf("Makefile: %s should remove ./bin without running go clean:\n%s", target, out)
+				}
+			})
+		}
+	}
+}
+
 func lastLine(out []byte) string {
 	s := strings.TrimSpace(string(out))
 	return s[strings.LastIndex(s, "\n")+1:]

@@ -45,8 +45,8 @@ Without air, `make run` rebuilds and runs once.
 make ci-local
 ```
 
-That is `clean fmt vet lint test-coverage security-scan deps-check build` — a superset of what CI
-runs, and slow because `clean` purges the Go build and module caches. The quicker loop:
+This runs `clean fmt vet lint test-coverage security-scan deps-check build`. The cleanup removes
+only `bin/` and preserves Go's shared build, test, and module caches. For a quicker edit loop, run
 
 ```bash
 make fmt && make vet && make lint && make test

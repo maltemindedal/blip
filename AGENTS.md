@@ -19,7 +19,7 @@ go test -run '^$' -bench . -benchtime=10x ./internal/...
 - Edit loop: `go test -race ./...`. `make test` adds `-v` and buries the result in about 1,500 lines of log output.
 - Single test: `go test -race -run '^TestHubShutdownIsIdempotent$' -v ./internal/server` (unit tests; integration tests are in `./test/integration`).
 
-CI fails on these and on the image build (`docker build -t blip:dev .` locally, after editing `Dockerfile` or `.dockerignore`). Trivy findings, the Codecov upload (no token is configured) and coverage never fail it. Where CONTRIBUTING.md suggests `make ci-local`, run the gate above. Run `make clean`, `make all`, `make ci-local` or `make release` only when the user asks for that target: each calls `go clean -cache -testcache -modcache`, which wipes the build and module caches of every Go project on the machine.
+CI fails on these and on the image build (`docker build -t blip:dev .` locally, after editing `Dockerfile` or `.dockerignore`). Trivy findings, the Codecov upload (no token is configured) and coverage never fail it. Where CONTRIBUTING.md suggests `make ci-local`, run the gate above. Run `make clean`, `make all`, `make ci-local` or `make release` only when the user asks for that target. Each removes the build directory (`./bin` by default) and preserves Go's shared build, test, and module caches.
 
 The lifecycle tests in `test/integration` listen on fixed ports 127.0.0.1:18082-18086, so two test runs on one host fail with `bind: address already in use`. With parallel worktrees, run the suite one at a time and treat that error as a concurrent run: wait and rerun. A new fixed-port test needs a port no other test uses.
 
