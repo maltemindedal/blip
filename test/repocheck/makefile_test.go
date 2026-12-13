@@ -100,15 +100,21 @@ func TestMakefilePreservesGoCaches(t *testing.T) {
 		{"Unix", "rm -rf ./bin"},
 		{"Windows_NT", "Remove-Item -Recurse -Force ./bin"},
 	} {
-		for _, target := range []string{"clean", "all", "ci-local", "release"} {
+		for _, target := range []string{
+			"clean", "all", "ci-local", "release",
+			"test all", "test release", "test-coverage ci-local", "all FRESH_TESTS=",
+		} {
 			t.Run(platform.os+"/"+target, func(t *testing.T) {
 				ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 				defer cancel()
 				// Supply stamps so neither shell needs to run during expansion.
 				//nolint:gosec // platforms and targets are literals above
 				cmd := exec.CommandContext(ctx, "make", "-n", "OS="+platform.os,
-					"VERSION=dev", "COMMIT=unknown", "BUILD_TIME=test", target)
+					"VERSION=dev", "COMMIT=unknown", "BUILD_TIME=test")
+				cmd.Args = append(cmd.Args, strings.Fields(target)...)
 				cmd.Dir = repoRoot(t)
+				// Test the defaults even when a parent make overrides BUILD_DIR.
+				cmd.Env = append(cmd.Environ(), "MAKEFLAGS=", "GNUMAKEFLAGS=", "MFLAGS=")
 				out, err := cmd.CombinedOutput()
 				if err != nil {
 					t.Fatalf("make -n %s failed (%v): %s", target, err, lastLine(out))

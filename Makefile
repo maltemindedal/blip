@@ -92,7 +92,7 @@ else
 endif
 
 # Aggregate gates always execute tests, even when Go can reuse the binaries.
-all ci-local release: FRESH_TESTS := -count=1
+override FRESH_TESTS := $(if $(filter all ci-local release,$(MAKECMDGOALS)),-count=1)
 
 ## test: Run all tests
 test:
