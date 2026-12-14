@@ -30,6 +30,9 @@ The binaries land in `$(go env GOPATH)/bin` — make sure that is on your `PATH`
 
 ## The edit loop
 
+Use the [verification guide](docs/guides/verification.md) to select focused checks from your Git diff
+and collect evidence before the full gate.
+
 ```bash
 make dev      # rebuild and restart on every save, via .air.toml
 ```

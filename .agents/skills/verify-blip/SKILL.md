@@ -5,6 +5,9 @@ description: Drive Blip (single-binary Go WebSocket relay) the way two browser t
 
 # Verify Blip
 
+For read-only [check suggestions](../../../docs/guides/verification.md) from the repository root,
+run `python3 -I .agents/skills/verify-blip/scripts/plan.py origin/main` with the integration ref.
+
 Users touch Blip through `/ws` (WebSocket JSON `{"content":...}`), `/` (health) and `/test` (browser page). Everything goes through one helper:
 
 ```sh
