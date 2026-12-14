@@ -49,9 +49,7 @@ doctor() {
 build() { run build go build -o "$BIN" ./cmd/server; }
 
 test_go() {
-  local test_cmd=(go test)
-  if [ -n "${AGENT_TEST_WORKERS:-}" ]; then test_cmd=(sh scripts/go-test.sh); fi
-  run test "${test_cmd[@]}" -race -shuffle=on ./... || FAILED=1
+  run test go test -race -shuffle=on ./... || FAILED=1
   expect "go test -race exits 0" "$ART/test.exit" "^0$"
   if grep -E "^(FAIL|--- FAIL)" "$ART/test.stdout" > "$ART/test.failures"; then echo "  FAIL $(wc -l < "$ART/test.failures") failing lines in test.stdout"; FAILED=1; fi
   echo "  $(grep -c '^ok ' "$ART/test.stdout") packages ok"

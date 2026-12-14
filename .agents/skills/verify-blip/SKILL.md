@@ -23,7 +23,7 @@ Each step prints `PASS`/`FAIL`/`SKIP` lines and ends with `RESULT: PASS`, `RESUL
 
 ## Drive
 
-- `test` runs `go test -race -shuffle=on ./...`, CI's test command, and requires exit 0 with no FAIL lines. It accepts the same optional `AGENT_TEST_WORKERS` package limit as `make race` (see [Testing](../../../docs/guides/testing.md)).
+- `test` runs `go test -race -shuffle=on ./...`, CI's test command, and requires exit 0 with no FAIL lines.
 - `lint` runs `$(go env GOPATH)/bin/golangci-lint run --timeout=10m`. It SKIPs without that binary. A preinstalled lint built with an older Go refuses this module (AGENTS.md).
 - `vuln` runs `govulncheck ./...` (CI's govulncheck job) with the govulncheck on PATH or in `$(go env GOPATH)/bin`. It SKIPs without one and needs network for the vulnerability database.
 - `health` requires `GET /` to return 200 and `GET /test` to return `text/html`.

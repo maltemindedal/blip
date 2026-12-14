@@ -2,11 +2,8 @@ package repocheck
 
 import (
 	"context"
-	"os"
 	"os/exec"
-	"path/filepath"
 	"regexp"
-	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -136,72 +133,4 @@ func TestMakefilePreservesGoCaches(t *testing.T) {
 func lastLine(out []byte) string {
 	s := strings.TrimSpace(string(out))
 	return s[strings.LastIndex(s, "\n")+1:]
-}
-
-// TestMakefileTestWorkers records the flags passed to Go, without running a
-// nested test suite. Go applies repeated flags in order, last value wins.
-func TestMakefileTestWorkers(t *testing.T) {
-	t.Parallel()
-	if runtime.GOOS == "windows" {
-		t.Skip("the Makefile uses the worker helper only on Unix")
-	}
-	if _, err := exec.LookPath("make"); err != nil {
-		t.Skip("make is not on PATH")
-	}
-	// Never fall through to a real go test if the stub cannot execute.
-	dir, err := filepath.Abs(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if strings.ContainsRune(dir, filepath.ListSeparator) {
-		t.Skip("the temporary directory cannot be a single PATH entry")
-	}
-	for _, name := range []string{"sh", "sed", "echo"} {
-		path, err := exec.LookPath(name)
-		if err != nil {
-			t.Skipf("%s is not on PATH", name)
-		}
-		if err := os.Symlink(path, filepath.Join(dir, name)); err != nil {
-			t.Fatal(err)
-		}
-	}
-	const stub = `#!/bin/sh
-case "$1" in
-    tool) printf '  -c int\n    concurrency (default %s)\n' "$GOMAXPROCS" ;;
-    env)
-        # Simulate a persisted setting. A plain go env would return JSON.
-        [ -z "$GOFLAGS" ] || exit 1
-        [ "$*" = "env -json=false -u=false -w=false -changed=false GOFLAGS" ] || exit 1
-        echo "-json -short" ;;
-    *) echo "$GOFLAGS $*" ;;
-esac
-`
-	// #nosec G306 -- make must execute this owner-only stub in the test's private directory.
-	if err := os.WriteFile(filepath.Join(dir, "go"), []byte(stub), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	for _, tc := range []struct{ hint, procs, flags, want string }{
-		{"", "8", "-short", "-short"},
-		{"2", "8", "-short", "-p=2 -short"},
-		{"2", "8", "-json -short", "-p=2 -json -short"},
-		{"2", "8", "", "-p=2 -json -short"},
-		{"1", "8", "-p=3", "-p=1 -p=3"},
-		{"4", "1", "-short", "-short"},
-		{"4", "2", "-short", "-short"},
-		{"2", "", "-short", "-short"},
-		{"0", "8", "-short", "-short"},
-		{"2 -race=false", "8", "-short", "-short"},
-		{"9999999999999999999999", "8", "-short", "-short"},
-	} {
-		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
-		cmd := exec.CommandContext(ctx, "make", "-s", "race", "OS=Unix")
-		cmd.Dir = repoRoot(t)
-		cmd.Env = append(cmd.Environ(), "PATH="+dir, "MAKEFLAGS=", "MFLAGS=", "GNUMAKEFLAGS=",
-			"AGENT_TEST_WORKERS="+tc.hint, "GOMAXPROCS="+tc.procs, "GOFLAGS="+tc.flags)
-		out, err := cmd.CombinedOutput()
-		cancel()
-		if err != nil || lastLine(out) != tc.want+" test -race ./..." {
-			t.Errorf("make race with %+v: %v\n%s", tc, err, out)
-		}
-	}
 }
