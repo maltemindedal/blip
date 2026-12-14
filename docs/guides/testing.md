@@ -66,10 +66,15 @@ make test-integration      # ./test/integration/... only
 make race                  # -race without -v
 ```
 
-Plain Go:
+When sharing a machine, `AGENT_TEST_WORKERS=2 make race` limits Go to two package jobs on Unix.
+The hint applies to the Make test, coverage and benchmark targets and to `verify.sh`. Use a
+positive decimal integer without leading zeros. Invalid hints are ignored. An explicit `-p`
+in `GOFLAGS` takes precedence. The helper leaves smaller `GOMAXPROCS` settings alone and
+doesn't change parallelism within a test binary. Plain Go commands take `-p` directly.
 
 ```bash
 go test ./...                                   # everything
+go test -p 2 -race -shuffle=on ./...             # two package jobs, fresh race tests
 go test -v -race ./internal/server                                        # one package
 go test -v -race -run '^TestHubShutdownIsIdempotent$' ./internal/server  # one test
 ```
@@ -203,6 +208,7 @@ failure message names the file to edit and the fix.
 | `TestMakefileDocumentedTargetsHaveRules`   | Every `## name:` help comment is followed by its `name:` rule line            |
 | `TestMakefileDryRunsEveryDocumentedTarget` | `make -n <target>` succeeds for each documented target (skipped without make) |
 | `TestMakefilePreservesGoCaches`            | Unix and Windows dry runs of `clean`, `all`, `ci-local`, and `release` remove `./bin` without calling `go clean` (skipped without make) |
+| `TestMakefileTestWorkers`                  | Package limits and race flags passed to Go by `make race` on Unix |
 | `TestToolPinsAgreeWithCI`                  | golangci-lint and govulncheck versions match `ci.yml`; neither is `@latest`   |
 | `TestGoVersionAgreesWithGoMod`             | Go versions named in docs and the Dockerfile match `go.mod`                   |
 | `TestDockerTargetArgs`                     | The Dockerfile accepts BuildKit's target OS and architecture without defaults |
