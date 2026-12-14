@@ -150,8 +150,10 @@ Follow the conventions already in the suite:
   `startHub` or `New` directly and leaves the hub running fails the run even though it passes. The
   integration suite has no such check. The one thing still shared by the
   process is the logger, so `TestShutdownStopsAcceptingBeforeDrainingClients` — which reads the
-  shutdown ordering off `server.SetLogger` — stays serial. Fixed listen ports are fine in parallel as
-  long as no two tests pick the same one.
+  shutdown ordering off `server.SetLogger` — stays serial. For lifecycle tests, give each test a
+  separate TCP port. `startService` holds the matching loopback UDP port until cleanup, including
+  assertions after shutdown. Other checkouts wait up to 30 seconds for that port. Tests on
+  different ports can still run together.
 - Prefer waiting on a channel or polling with a deadline over `time.Sleep` for synchronization. The
   hub's `ClientCount()` is answered by its own event loop, so a reply proves every registration,
   unregistration, and broadcast queued before it has been processed — that is the barrier to wait on,

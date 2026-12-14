@@ -74,6 +74,19 @@ func startService(t *testing.T, port string) *testService {
 
 	addr := loopbackHost + port
 
+	// Reserve the same port on UDP before Run binds TCP. This coordinates
+	// checkouts even with separate temp directories, and the OS releases
+	// the socket if the test process dies. Register cleanup first so the
+	// reservation outlives shutdown and the tests' final refusal checks.
+	waitFor(t, 30*time.Second, "UDP lifecycle lock on "+addr, func() bool {
+		lock, err := net.ListenPacket("udp4", addr)
+		if err != nil {
+			return false
+		}
+		t.Cleanup(func() { _ = lock.Close() })
+		return true
+	})
+
 	cfg := server.NewConfig()
 	cfg.Port = addr
 	cfg.AllowedOrigins = []string{testOriginURL, "http://" + addr}

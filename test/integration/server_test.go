@@ -1,6 +1,7 @@
 package integration
 
 import (
+	"net"
 	"net/http"
 	"testing"
 
@@ -55,5 +56,12 @@ func TestFullServerIntegration(t *testing.T) {
 
 	if err := svc.shutdown(t); err != nil {
 		t.Errorf("Service run returned an error: %v", err)
+	}
+
+	// Other lifecycle tests check for refusal after shutdown. A second
+	// checkout must still be excluded until the test finishes.
+	if lock, err := net.ListenPacket("udp4", svc.addr); err == nil {
+		_ = lock.Close()
+		t.Error("lifecycle port was available to another test before cleanup")
 	}
 }
