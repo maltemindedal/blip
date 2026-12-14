@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Drive Blip the way two WebSocket clients do and keep the evidence.
-# Usage: verify.sh <doctor|build|test|lint|vuln|launch|health|relay|stop|cleanup|all>
+# Usage: verify.sh <doctor|build|test|lint|vuln|launch|health|relay|limits|shutdown|stop|cleanup|all>
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -14,6 +14,8 @@ cd "$ROOT" || exit 1
 
 FAILED=0
 SKIPPED=0
+SERVER_PID=
+CLIENT=./.agents/skills/verify-blip/wsclient
 
 run() {
   local name="$1"; shift
@@ -41,6 +43,7 @@ doctor() {
   echo "go: $have (go.mod needs $want; GOTOOLCHAIN=$(go env GOTOOLCHAIN))"
   [ "$have" = "go$want" ] || [ "$(printf '%s\n%s\n' "go$want" "$have" | sort -V | head -1)" = "go$want" ] && echo "  PASS go toolchain satisfies go.mod" || { echo "  FAIL go $have is older than go.mod's $want"; return 1; }
   command -v curl >/dev/null && echo "  PASS curl present" || { echo "  FAIL curl missing"; return 1; }
+  command -v python3 >/dev/null || { echo "  FAIL python3 missing"; return 1; }
   local gl; gl="$(go env GOPATH)/bin/golangci-lint"
   [ -x "$gl" ] && echo "  PASS $gl present for lint" || echo "  WARN no golangci-lint in GOPATH/bin (make install-tools): lint will SKIP"
   if [ -s "$ART/server.pid" ] && kill -0 "$(cat "$ART/server.pid")" 2>/dev/null; then echo "  PASS server from this run is up: pid $(cat "$ART/server.pid") on port $(port)"; else echo "  INFO no server from this run is running"; fi
@@ -49,6 +52,7 @@ doctor() {
 build() { run build go build -o "$BIN" ./cmd/server; }
 
 test_go() {
+  run client-test go test -race -count=1 "$CLIENT" || FAILED=1
   run test go test -race -shuffle=on ./... || FAILED=1
   expect "go test -race exits 0" "$ART/test.exit" "^0$"
   if grep -E "^(FAIL|--- FAIL)" "$ART/test.stdout" > "$ART/test.failures"; then echo "  FAIL $(wc -l < "$ART/test.failures") failing lines in test.stdout"; FAILED=1; fi
@@ -58,7 +62,7 @@ test_go() {
 lint() {
   local gl; gl="$(go env GOPATH)/bin/golangci-lint"
   [ -x "$gl" ] || { echo "  SKIP lint: run make install-tools to build CI's pinned golangci-lint"; SKIPPED=1; return; }
-  run lint "$gl" run --timeout=10m || FAILED=1
+  run lint "$gl" run --timeout=10m ./... "$CLIENT" || FAILED=1
   expect "golangci-lint exits 0" "$ART/lint.exit" "^0$"
 }
 
@@ -73,17 +77,20 @@ vuln() {
 
 launch() {
   if [ -s "$ART/server.pid" ] && kill -0 "$(cat "$ART/server.pid")" 2>/dev/null; then echo "  FAIL a server from this run is already up; run stop first"; FAILED=1; return 1; fi
-  [ -x "$BIN" ] || build || { FAILED=1; return 1; }
-  local p; p="$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1])')"
+  build || { FAILED=1; return 1; }
+  local p
+  p="$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1])')" || { FAILED=1; return 1; }
   echo "$p" > "$ART/server.port"
-  (cd "$WORK" && SERVER_PORT="127.0.0.1:$p" ALLOWED_ORIGINS="http://localhost:$p" LOG_LEVEL=debug exec "$BIN" > "$ART/server.log" 2>&1) &
-  echo $! > "$ART/server.pid"
+  (cd "$WORK" && SERVER_PORT="127.0.0.1:$p" ALLOWED_ORIGINS="http://localhost:$p" LOG_LEVEL=debug \
+    MAX_MESSAGE_SIZE=100 RATE_LIMIT_BURST=2 RATE_LIMIT_REFILL_INTERVAL=2 exec "$BIN" > "$ART/server.log" 2>&1) &
+  SERVER_PID=$!
+  echo "$SERVER_PID" > "$ART/server.pid"
   local i
   for i in $(seq 1 50); do
-    curl -fsS "http://127.0.0.1:$p/" > /dev/null 2>&1 && break
+    curl --noproxy '*' --max-time 2 -fsS "http://127.0.0.1:$p/" > /dev/null 2>&1 && break
     sleep 0.1
   done
-  if grep -q 'msg="server listening"' "$ART/server.log" && curl -fsS "http://127.0.0.1:$p/" > /dev/null 2>&1; then
+  if grep -q 'msg="server listening"' "$ART/server.log" && curl --noproxy '*' --max-time 2 -fsS "http://127.0.0.1:$p/" > /dev/null 2>&1; then
     echo "  PASS server ready on 127.0.0.1:$p (pid $(cat "$ART/server.pid"), log says server listening, / answers 200)"
   else
     echo "  FAIL server not ready (see $ART/server.log)"; FAILED=1; return 1
@@ -92,30 +99,76 @@ launch() {
 
 health() {
   [ -s "$ART/server.port" ] || { echo "  FAIL no server; run launch first"; FAILED=1; return; }
-  run health curl -sS -o "$ART/health.body" -w '%{http_code}\n' "http://127.0.0.1:$(port)/"
+  run health curl --noproxy '*' --max-time 3 -sS -o "$ART/health.body" -w '%{http_code}\n' "http://127.0.0.1:$(port)/" || FAILED=1
   expect "GET / returns 200" "$ART/health.stdout" "^200$"
-  run testpage curl -sS -o "$ART/testpage.html" -w '%{http_code} %{content_type}\n' "http://127.0.0.1:$(port)/test"
+  run testpage curl --noproxy '*' --max-time 3 -sS -o "$ART/testpage.html" -w '%{http_code} %{content_type}\n' "http://127.0.0.1:$(port)/test" || FAILED=1
   expect "GET /test serves HTML" "$ART/testpage.stdout" "^200 text/html"
 }
 
-relay() {
-  [ -s "$ART/server.port" ] || { echo "  FAIL no server; run launch first"; FAILED=1; return; }
-  run relay go run ./.agents/skills/verify-blip/wsclient -addr "127.0.0.1:$(port)" -origin "http://localhost:$(port)"
-  expect "handshake without Origin is refused with 403" "$ART/relay.stdout" "^no-origin handshake status: 403$"
-  expect "two clients connect with the allowed Origin" "$ART/relay.stdout" "^both clients connected$"
-  expect "receiver gets the normalized, escaped message" "$ART/relay.stdout" '^receiver got: \{"content":"\\u003chi\\u003e \\u0026 bye"\}$'
-  expect "sender does not receive its own message" "$ART/relay.stdout" "^sender got nothing \(expected\)$"
-  expect "server log shows both clients registered" "$ART/server.log" 'msg="client registered".*total_clients=2'
+probe() {
+  local mode="$1" p
+  p="$(port)" || { echo "  FAIL no server; run launch first"; return 1; }
+  run "$mode" go run "$CLIENT" -mode "$mode" -addr "127.0.0.1:$p" -origin "http://localhost:$p" -log "$ART/server.log"
+}
+
+check_clients() {
+  if probe "$1"; then
+    echo "  PASS $1 (see $ART/$1.stdout)"
+  else
+    echo "  FAIL $1 (see $ART/$1.stderr)"
+    FAILED=1
+  fi
 }
 
 stop() {
   [ -s "$ART/server.pid" ] || return 0
-  local pid; pid="$(cat "$ART/server.pid")"
-  kill "$pid" 2>/dev/null
-  local i; for i in $(seq 1 100); do kill -0 "$pid" 2>/dev/null || break; sleep 0.1; done
-  kill -0 "$pid" 2>/dev/null && kill -9 "$pid" 2>/dev/null
+  local pid i rc
+  pid="$(cat "$ART/server.pid")"
+  if ! [[ "$pid" =~ ^[1-9][0-9]+$ ]] || { [ -n "$SERVER_PID" ] && [ "$pid" != "$SERVER_PID" ]; }; then
+    echo "  FAIL invalid or mismatched server PID"
+    FAILED=1
+    return 1
+  fi
+  if ! kill -TERM "$pid" 2>/dev/null; then
+    echo "  FAIL server already exited or could not be signalled"
+    FAILED=1
+  fi
+  for i in $(seq 1 100); do kill -0 "$pid" 2>/dev/null || break; sleep 0.1; done
+  if kill -0 "$pid" 2>/dev/null; then
+    echo "  FAIL server did not stop after SIGTERM; forcing cleanup"
+    FAILED=1
+    kill -KILL "$pid" || return 1
+  fi
+  # Only the launching shell can collect this child's exit status.
+  if [ "$pid" = "$SERVER_PID" ]; then
+    wait "$pid"
+    rc=$?
+    echo "$rc" > "$ART/server.exit"
+    expect "server exited cleanly" "$ART/server.exit" "^0$"
+  fi
   rm -f "$ART/server.pid"
   echo "  stopped pid $pid"
+}
+
+shutdown() {
+  # Do not signal a previously launched server. We need to wait for our own child.
+  : > "$ART/shutdown.stdout"
+  probe shutdown &
+  local client=$! i
+  for i in $(seq 1 300); do
+    grep -qx 'ready for SIGTERM' "$ART/shutdown.stdout" && break
+    kill -0 "$client" 2>/dev/null || break
+    sleep 0.05
+  done
+  expect "two live clients ready for SIGTERM" "$ART/shutdown.stdout" '^ready for SIGTERM$'
+  stop
+  if ! wait "$client"; then
+    echo "  FAIL shutdown probe (see $ART/shutdown.stderr)"
+    FAILED=1
+  fi
+  expect "clients disconnected and listener refused TCP" "$ART/shutdown.stdout" '^listener refused new connection$'
+  expect "hub closed both clients" "$ART/server.log" 'msg="closed client connections" count=2$'
+  expect "graceful exit logged" "$ART/server.log" 'msg="server stopped gracefully"$'
 }
 
 cleanup() {
@@ -133,12 +186,21 @@ case "$STEP" in
   vuln) vuln ;;
   launch) launch ;;
   health) health ;;
-  relay) relay ;;
+  relay|limits) check_clients "$STEP" ;;
   stop) stop ;;
   cleanup) cleanup ;;
-  all)
-    if doctor; then test_go; lint; vuln; launch && { health; relay; }; else FAILED=1; echo "  doctor failed: not driving this checkout"; fi
-    cleanup ;;
+  all|shutdown)
+    if doctor; then
+      if [ "$STEP" = all ]; then test_go; lint; vuln; fi
+      if launch; then
+        if [ "$STEP" = all ]; then health; check_clients relay; check_clients limits; fi
+        shutdown
+      fi
+      if [ -n "$SERVER_PID" ]; then cleanup; fi
+    else
+      FAILED=1
+      echo "  doctor failed: not driving this checkout"
+    fi ;;
   *) sed -n '2,3p' "$0"; exit 2 ;;
 esac
 if [ "$FAILED" != 0 ]; then echo "RESULT: FAIL ($STEP)"; elif [ "$SKIPPED" != 0 ]; then echo "RESULT: PASS with SKIP ($STEP): skipped steps are unverified"; else echo "RESULT: PASS ($STEP)"; fi

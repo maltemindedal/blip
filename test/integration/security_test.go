@@ -273,8 +273,8 @@ func testMessageAtSizeLimit(t *testing.T) {
 	content := strings.Repeat("A", contentSize)
 	payload := mustMarshalMessage(t, content)
 
-	if int64(len(payload)) > limit {
-		t.Fatalf("Payload size %d exceeds limit %d; the overhead calculation is wrong",
+	if int64(len(payload)) != limit {
+		t.Fatalf("Payload size %d differs from limit %d; the overhead calculation is wrong",
 			len(payload), limit)
 	}
 
@@ -314,14 +314,26 @@ func testMessageOneByteOverLimit(t *testing.T) {
 	hub, wsURL, origin := newSizeLimitedServer(t, limit)
 	sender, receiver := dialPair(t, hub, wsURL, origin)
 
-	// Create message that exceeds limit by 1 byte
-	oversizedContent := strings.Repeat("A", int(limit)+1)
-	oversizedPayload := mustMarshalMessage(t, oversizedContent)
-
-	if err := sender.WriteMessage(websocket.TextMessage, oversizedPayload); err != nil && !websocket.IsCloseError(err, websocket.CloseMessageTooBig) {
-		t.Logf("Send error (expected): %v", err)
+	// The limit includes the JSON envelope.
+	overhead := len(mustMarshalMessage(t, ""))
+	payload := mustMarshalMessage(t, strings.Repeat("A", int(limit)+1-overhead))
+	if int64(len(payload)) != limit+1 {
+		t.Fatalf("Expected %d bytes, got %d", limit+1, len(payload))
 	}
+	expectSizeRejection(t, sender, receiver, payload)
+}
 
+func expectSizeRejection(t *testing.T, sender, receiver *websocket.Conn, payload []byte) {
+	t.Helper()
+	if err := sender.WriteMessage(websocket.TextMessage, payload); err != nil {
+		t.Fatalf("Writing oversized payload: %v", err)
+	}
+	if err := sender.SetReadDeadline(time.Now().Add(time.Second)); err != nil {
+		t.Fatalf(errMsgReadDeadline, err)
+	}
+	if _, _, err := sender.ReadMessage(); !websocket.IsCloseError(err, websocket.CloseMessageTooBig) {
+		t.Fatalf("Expected close 1009 for %d bytes, got %v", len(payload), err)
+	}
 	expectNoMessage(t, receiver, 300*time.Millisecond)
 }
 
@@ -337,19 +349,7 @@ func testVeryLargeMessage(t *testing.T) {
 	hugeContent := strings.Repeat("X", int(limit)*10)
 	hugePayload := mustMarshalMessage(t, hugeContent)
 
-	if err := sender.WriteMessage(websocket.TextMessage, hugePayload); err != nil {
-		t.Logf("Expected error sending huge message: %v", err)
-	}
-
-	expectNoMessage(t, receiver, 300*time.Millisecond)
-
-	// Verify sender connection is closed
-	if err := sender.SetReadDeadline(time.Now().Add(300 * time.Millisecond)); err != nil {
-		t.Logf("Set deadline error: %v", err)
-	}
-	if _, _, readErr := sender.ReadMessage(); readErr == nil {
-		t.Error("Expected sender connection to be closed")
-	}
+	expectSizeRejection(t, sender, receiver, hugePayload)
 }
 
 // Helper function to test multiple small messages within limit
@@ -492,7 +492,7 @@ func testValidOriginWithSizeAndRateLimits(t *testing.T) {
 
 	// Next message should be rate limited
 	if err := sender.WriteMessage(websocket.TextMessage, mustMarshalMessage(t, "over")); err != nil {
-		t.Logf("Send error: %v", err)
+		t.Fatalf("Send error: %v", err)
 	}
 	expectNoMessage(t, receiver, 200*time.Millisecond)
 }

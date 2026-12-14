@@ -268,9 +268,6 @@ func expectNoMessage(t *testing.T, conn *websocket.Conn, timeout time.Duration) 
 	if errors.As(err, &netErr) && netErr.Timeout() {
 		return
 	}
-	if websocket.IsCloseError(err, websocket.CloseNormalClosure, websocket.CloseGoingAway) {
-		return
-	}
 	t.Fatalf("Unexpected error while waiting for absence of message: %v", err)
 }
 

@@ -2,10 +2,12 @@ package integration
 
 import (
 	"bytes"
+	"errors"
 	"log/slog"
 	"net"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -160,13 +162,14 @@ func verifyClientsDisconnected(t *testing.T, clients []*websocket.Conn, expected
 	closedClients := 0
 	for i, conn := range clients {
 		if err := conn.SetReadDeadline(time.Now().Add(1 * time.Second)); err != nil {
-			t.Logf("Failed to set read deadline for client %d: %v", i, err)
+			t.Fatalf("Failed to set read deadline for client %d: %v", i, err)
 		}
 		_, _, err := conn.ReadMessage()
-		if err != nil {
+		var closed *websocket.CloseError
+		if errors.As(err, &closed) || errors.Is(err, syscall.ECONNRESET) {
 			closedClients++
 		} else {
-			t.Errorf("Client %d still connected after shutdown", i)
+			t.Errorf("Client %d expected disconnect after shutdown, got %v", i, err)
 		}
 		if err := conn.Close(); err != nil {
 			t.Logf("Failed to close client %d: %v", i, err)

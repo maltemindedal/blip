@@ -1,73 +1,254 @@
-// Command wsclient drives a running Blip server the way two browser tabs do
-// and prints one line per observation for verify.sh to assert on.
-//
-// Usage: go run ./.agents/skills/verify-blip/wsclient -addr 127.0.0.1:PORT -origin http://localhost:PORT
+// Command wsclient checks a local Blip binary using real WebSocket connections.
 package main
 
 import (
+	"bytes"
+	"errors"
 	"flag"
 	"fmt"
+	"net"
 	"net/http"
 	"os"
+	"strings"
+	"syscall"
 	"time"
 
 	"github.com/gorilla/websocket"
 )
 
-func dial(url, origin string) (*websocket.Conn, *http.Response, error) {
-	h := http.Header{}
-	if origin != "" {
-		h.Set("Origin", origin)
-	}
-	return websocket.DefaultDialer.Dial(url, h)
-}
+const readWait = 3 * time.Second
 
 func main() {
-	addr := flag.String("addr", "", "host:port of the server")
-	origin := flag.String("origin", "", "Origin header to send")
-	payload := flag.String("payload", `{"content":"<hi> & bye","extra":1}`, "frame the sender sends")
+	addr := flag.String("addr", "", "loopback host:port of the server")
+	origin := flag.String("origin", "", "allowed Origin header")
+	mode := flag.String("mode", "relay", "relay, limits or shutdown")
+	log := flag.String("log", "", "Blip log for the registration barrier")
 	flag.Parse()
-	url := "ws://" + *addr + "/ws"
-
-	_, resp, err := dial(url, "")
-	if resp != nil {
-		fmt.Printf("no-origin handshake status: %d\n", resp.StatusCode)
-	} else {
-		fmt.Printf("no-origin handshake error: %v\n", err)
+	host, _, err := net.SplitHostPort(*addr)
+	if err != nil || !net.ParseIP(host).IsLoopback() || *origin == "" {
+		fmt.Fprintln(os.Stderr, "expected a loopback address and allowed origin")
+		os.Exit(2)
 	}
-
-	sender, _, err := dial(url, *origin)
-	if err != nil {
-		fmt.Printf("sender dial failed: %v\n", err)
+	if err := check(*addr, *origin, *mode, *log); err != nil {
+		fmt.Fprintln(os.Stderr, "FAIL", err)
 		os.Exit(1)
 	}
-	defer sender.Close()
-	receiver, _, err := dial(url, *origin)
-	if err != nil {
-		fmt.Printf("receiver dial failed: %v\n", err)
-		os.Exit(1)
+}
+
+func dial(url, origin string) (*websocket.Conn, int, error) {
+	header := http.Header{}
+	if origin != "" {
+		header.Set("Origin", origin)
 	}
-	defer receiver.Close()
+	d := websocket.Dialer{HandshakeTimeout: readWait}
+	c, resp, err := d.Dial(url, header)
+	if resp == nil {
+		return c, 0, err
+	}
+	_ = resp.Body.Close()
+	return c, resp.StatusCode, err
+}
+
+func check(addr, origin, mode, log string) error {
+	url := "ws://" + addr + "/ws"
+	switch mode {
+	case "relay":
+		for _, o := range []string{"", "http://blocked.test"} {
+			c, status, err := dial(url, o)
+			if c != nil {
+				_ = c.Close()
+				return fmt.Errorf("unexpected upgrade for Origin %q", o)
+			}
+			if status != http.StatusForbidden || !errors.Is(err, websocket.ErrBadHandshake) {
+				return fmt.Errorf("handshake with Origin %q: want HTTP 403, got %d (%w)", o, status, err)
+			}
+			fmt.Printf("Origin %q refused with HTTP 403\n", o)
+		}
+		return pair(url, origin, log, relay)
+	case "limits":
+		if err := pair(url, origin, log, sizeLimit); err != nil {
+			return err
+		}
+		return pair(url, origin, log, rateLimit)
+	case "shutdown":
+		return pair(url, origin, log, shutdown)
+	default:
+		return fmt.Errorf("unknown mode %q", mode)
+	}
+}
+
+func pair(url, origin, log string, run func(*websocket.Conn, *websocket.Conn) error) error {
+	var clients [2]*websocket.Conn
+	for i := range clients {
+		c, _, err := dial(url, origin)
+		if err != nil {
+			return fmt.Errorf("client %d dial: %w", i, err)
+		}
+		defer func() { _ = c.Close() }()
+		clients[i] = c
+		// Upgrade completes before registration. Match this connection, since
+		// previous probes use the same server and have their own log entries.
+		if log != "" {
+			if err := waitRegistered(log, c.LocalAddr()); err != nil {
+				return err
+			}
+		}
+	}
 	fmt.Println("both clients connected")
-	time.Sleep(200 * time.Millisecond)
+	return run(clients[0], clients[1])
+}
 
-	if err := sender.WriteMessage(websocket.TextMessage, []byte(*payload)); err != nil {
-		fmt.Printf("send failed: %v\n", err)
-		os.Exit(1)
+func waitRegistered(log string, addr net.Addr) error {
+	marker := []byte(fmt.Sprintf(`msg="client registered" addr=%s `, addr))
+	until := time.Now().Add(readWait)
+	for time.Now().Before(until) {
+		data, err := os.ReadFile(log) //nolint:gosec // The launching script supplies its own server log.
+		if err != nil {
+			return err
+		}
+		if bytes.Contains(data, marker) {
+			return nil
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
-	fmt.Printf("sent: %s\n", *payload)
+	return fmt.Errorf("registration missing: %s", marker)
+}
 
-	_ = receiver.SetReadDeadline(time.Now().Add(3 * time.Second))
-	if _, msg, err := receiver.ReadMessage(); err != nil {
-		fmt.Printf("receiver got nothing: %v\n", err)
-	} else {
-		fmt.Printf("receiver got: %s\n", msg)
+func send(c *websocket.Conn, payload string) error {
+	if err := c.SetWriteDeadline(time.Now().Add(readWait)); err != nil {
+		return err
 	}
+	fmt.Printf("sending %d bytes: %s\n", len(payload), payload)
+	return c.WriteMessage(websocket.TextMessage, []byte(payload))
+}
 
-	_ = sender.SetReadDeadline(time.Now().Add(1 * time.Second))
-	if _, msg, err := sender.ReadMessage(); err != nil {
-		fmt.Println("sender got nothing (expected)")
-	} else {
-		fmt.Printf("sender got its own message: %s\n", msg)
+func receive(c *websocket.Conn, want ...string) error {
+	if err := c.SetReadDeadline(time.Now().Add(readWait)); err != nil {
+		return err
 	}
+	for len(want) > 0 {
+		kind, data, err := c.ReadMessage()
+		if err != nil {
+			return fmt.Errorf("receiver read: %w", err)
+		}
+		fmt.Printf("receiver got: %q\n", data)
+		if kind != websocket.TextMessage {
+			return fmt.Errorf("expected text frame, got type %d", kind)
+		}
+		for line := range strings.SplitSeq(string(data), "\n") {
+			if len(want) == 0 || line != want[0] {
+				return fmt.Errorf("unexpected line %q, remaining expectations %q", line, want)
+			}
+			want = want[1:]
+		}
+	}
+	return nil
+}
+
+// A Gorilla read timeout is terminal. Only use this as a socket's final read.
+func quiet(c *websocket.Conn, role string) error {
+	if err := c.SetReadDeadline(time.Now().Add(time.Second)); err != nil {
+		return err
+	}
+	_, msg, err := c.ReadMessage()
+	if err == nil {
+		return fmt.Errorf("%s received unexpected message %q", role, msg)
+	}
+	var ne net.Error
+	if !errors.As(err, &ne) || !ne.Timeout() {
+		return fmt.Errorf("%s read failed before timeout: %w", role, err)
+	}
+	fmt.Println(role, "read timed out as expected")
+	return nil
+}
+
+func relay(sender, receiver *websocket.Conn) error {
+	if err := send(sender, `{"content":"<hi> & bye","extra":1}`); err != nil {
+		return err
+	}
+	if err := receive(receiver, `{"content":"\u003chi\u003e \u0026 bye"}`); err != nil {
+		return err
+	}
+	return quiet(sender, "sender")
+}
+
+func sizeLimit(sender, receiver *websocket.Conn) error {
+	at := `{"content":"` + strings.Repeat("A", 86) + `"}`
+	over := `{"content":"` + strings.Repeat("A", 87) + `"}`
+	if err := send(sender, at); err != nil {
+		return err
+	}
+	if err := receive(receiver, at); err != nil {
+		return err
+	}
+	if err := send(sender, over); err != nil {
+		return err
+	}
+	if err := sender.SetReadDeadline(time.Now().Add(readWait)); err != nil {
+		return err
+	}
+	if _, msg, err := sender.ReadMessage(); err == nil {
+		return fmt.Errorf("expected close 1009, received %q", msg)
+	} else if !websocket.IsCloseError(err, websocket.CloseMessageTooBig) {
+		return fmt.Errorf("want close 1009 after 101 bytes, got %w", err)
+	}
+	fmt.Println("sender closed with 1009")
+	return quiet(receiver, "receiver")
+}
+
+func rateLimit(sender, receiver *websocket.Conn) error {
+	const first, second, over, after = `{"content":"1"}`, `{"content":"2"}`, `{"content":"3"}`, `{"content":"refilled"}`
+	for _, msg := range []string{first, second, over} {
+		if err := send(sender, msg); err != nil {
+			return err
+		}
+	}
+	if err := receive(receiver, first, second); err != nil {
+		return err
+	}
+	// Wait one full refill interval. The next frame on the same connection
+	// must be the marker, so a queued third message also fails the probe.
+	time.Sleep(2 * time.Second)
+	if err := send(sender, after); err != nil {
+		return err
+	}
+	if err := receive(receiver, after); err != nil {
+		return err
+	}
+	return quiet(sender, "sender")
+}
+
+func shutdown(sender, receiver *websocket.Conn) error {
+	if err := send(sender, `{"content":"ready"}`); err != nil {
+		return err
+	}
+	if err := receive(receiver, `{"content":"ready"}`); err != nil {
+		return err
+	}
+	addr := sender.RemoteAddr().String()
+	fmt.Println("ready for SIGTERM")
+	for i, c := range []*websocket.Conn{sender, receiver} {
+		if err := c.SetReadDeadline(time.Now().Add(readWait)); err != nil {
+			return err
+		}
+		_, msg, err := c.ReadMessage()
+		if err == nil {
+			return fmt.Errorf("client %d expected disconnect, received %q", i, msg)
+		}
+		var closed *websocket.CloseError
+		if !errors.As(err, &closed) && !errors.Is(err, syscall.ECONNRESET) {
+			return fmt.Errorf("client %d expected disconnect, got %w", i, err)
+		}
+		fmt.Printf("client %d disconnected: %v\n", i, err)
+	}
+	conn, err := net.DialTimeout("tcp", addr, readWait)
+	if err == nil {
+		_ = conn.Close()
+		return fmt.Errorf("listener still accepts connections at %s", addr)
+	}
+	if !errors.Is(err, syscall.ECONNREFUSED) {
+		return fmt.Errorf("expected TCP refusal at %s, got %w", addr, err)
+	}
+	fmt.Println("listener refused new connection")
+	return nil
 }

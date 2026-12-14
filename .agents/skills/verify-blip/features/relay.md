@@ -18,10 +18,10 @@ Preconditions:
 
 - `verify.sh launch` printed `PASS server ready`.
 
-- **Relay.** Run `verify.sh relay`. The output shows `PASS receiver gets the normalized, escaped message` and `PASS sender does not receive its own message`.
+- **Relay.** Run `verify.sh relay`. The receiver must get exactly one normalized JSON object in a text frame. The sender must time out after one second. A disconnect fails the check.
 - **Proof.** `relay.stdout` and the `client registered` lines in `server.log`.
 
 ## Gotchas
 
 - Queued messages are packed into one frame separated by `\n`. The client sends one message, so it reads one frame.
-- `RATE_LIMIT_BURST` defaults to 5. Sending more in a burst drops messages silently.
+- The verifier configures a burst of two for the separate [limits](./limits.md) check.
