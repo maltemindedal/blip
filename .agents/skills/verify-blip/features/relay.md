@@ -18,7 +18,7 @@ Preconditions:
 
 - `verify.sh launch` printed `PASS server ready`.
 
-- **Relay.** Run `verify.sh relay`. The receiver must get exactly one normalized JSON object in a text frame. The sender must time out after one second. A disconnect fails the check.
+- **Relay.** Run `verify.sh relay`. The receiver must get exactly one normalized JSON object in a text frame. The sender and receiver must each time out on a one-second read. A duplicate in the same frame or a following frame fails the check. A disconnect fails the check.
 - **Proof.** `relay.stdout` and the `client registered` lines in `server.log`.
 
 ## Gotchas

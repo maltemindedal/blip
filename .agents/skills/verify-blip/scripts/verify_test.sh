@@ -1,0 +1,59 @@
+#!/usr/bin/env bash
+# Exercise verify.sh as a command, keeping the real Go tool for the shutdown check.
+set -euo pipefail
+verify="$(cd "$(dirname "$0")" && pwd)/verify.sh"
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
+REAL_GO="$(command -v go)"
+export REAL_GO
+export PATH="$tmp:$PATH"
+
+cat > "$tmp/go" <<'STUB'
+#!/usr/bin/env bash
+if [ "$1" = test ]; then
+  case "$*" in *wsclient*) result=$CLIENT_RESULT ;; *) result=$PROJECT_RESULT ;; esac
+  echo '{"Action":"start","Package":"example"}'
+  if [ "$result" != empty ]; then
+    echo '{"Action":"run","Package":"example","Test":"TestExample"}'
+    printf '{"Action":"%s","Package":"example","Test":"TestExample"}\n' "$result"
+  fi
+  echo '{"Action":"pass","Package":"example"}'
+  exit 0
+fi
+if [ "$1" = run ]; then
+  # The verifier still owns its child even if its on-disk state disappears.
+  if [ "$STATE" = missing ]; then
+    rm -f "$BLIP_VERIFY_ARTIFACTS/server.pid"
+  else
+    echo invalid > "$BLIP_VERIFY_ARTIFACTS/server.pid"
+  fi
+fi
+exec "$REAL_GO" "$@"
+STUB
+chmod +x "$tmp/go"
+
+check_suite() {
+  local rc=0 output
+  output="$(CLIENT_RESULT=$1 PROJECT_RESULT=$2 BLIP_VERIFY_ARTIFACTS="$tmp/results" "$verify" test)" || rc=$?
+  if [ "$rc" != "$3" ] || ! grep -Fq "$4" <<<"$output" || ! grep -Fq "$5" <<<"$output"; then
+    echo "Unexpected result for client=$1 project=$2: $output" >&2
+    exit 1
+  fi
+}
+
+check_suite pass pass 0 'RESULT: PASS (test)' 'client-test: 1 passed'
+check_suite empty pass 1 'RESULT: FAIL' 'client-test: no tests ran'
+check_suite pass empty 1 'RESULT: FAIL' 'test: no tests ran'
+check_suite skip pass 0 'RESULT: PASS with SKIP' 'SKIP client-test: example.TestExample'
+check_suite pass skip 0 'RESULT: PASS with SKIP' 'SKIP test: example.TestExample'
+
+for state in missing mismatched; do
+  dir="$tmp/$state"
+  if STATE="$state" BLIP_VERIFY_ARTIFACTS="$dir" "$verify" shutdown > "$tmp/shutdown.log" ||
+      ! grep -q 'FAIL missing or mismatched server PID' "$tmp/shutdown.log" ||
+      ! grep -qx 0 "$dir/server.exit" || ! grep -qx 0 "$dir/shutdown.exit"; then
+    cat "$tmp/shutdown.log" >&2
+    exit 1
+  fi
+done
+echo 'PASS verifier regression checks'

@@ -20,6 +20,7 @@ func TestRelayRejectsBrokenPeers(t *testing.T) {
 		"receiver closed": "receiver read:",
 		"binary":          "expected text frame",
 		"extra line":      "unexpected line",
+		"extra frame":     "receiver received unexpected message",
 		"echo":            "sender received unexpected message",
 		"blocked allowed": "unexpected upgrade for Origin",
 	} {
@@ -55,6 +56,9 @@ func TestRelayRejectsBrokenPeers(t *testing.T) {
 						_ = c.WriteMessage(websocket.BinaryMessage, []byte(normalized))
 					case "extra line":
 						_ = c.WriteMessage(websocket.TextMessage, []byte(normalized+"\n"+normalized))
+					case "extra frame":
+						_ = c.WriteMessage(websocket.TextMessage, []byte(normalized))
+						_ = c.WriteMessage(websocket.TextMessage, []byte(normalized))
 					default:
 						_ = c.WriteMessage(websocket.TextMessage, []byte(normalized))
 					}

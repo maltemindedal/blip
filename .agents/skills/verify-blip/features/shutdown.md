@@ -17,4 +17,4 @@ Run `verify.sh shutdown` with a fresh run ID or use `verify.sh all`. Check `shut
 
 ## Gotchas
 
-A read timeout does not establish a disconnect. Shutdown can yield unexpected EOF (1006). A forced kill fails the check. The launching shell must wait for the child, so a separate `stop` cannot prove its exit status.
+A read timeout does not establish a disconnect. Shutdown can yield unexpected EOF (1006). A forced kill or missing or mismatched PID file fails the check. The launching shell must wait for the child, so a separate `stop` cannot prove its exit status.

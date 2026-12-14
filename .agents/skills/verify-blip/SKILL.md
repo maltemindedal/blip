@@ -23,7 +23,7 @@ Each step prints `PASS`/`FAIL`/`SKIP` lines and ends with `RESULT: PASS`, `RESUL
 
 ## Drive
 
-- `test` runs the client regression tests explicitly with `-race -count=1`, then `go test -race -shuffle=on ./...`, and requires exit 0 with no FAIL lines.
+- `test` runs `go test -json -race -count=1` on the client package and then on `-shuffle=on ./...`. Both suites must run tests. Named skips produce `PASS with SKIP` and include the package and test name. Packages without test files are ignored. Raw JSON events are in `client-test.stdout` and `test.stdout`.
 - `lint` runs `$(go env GOPATH)/bin/golangci-lint run --timeout=10m ./... ./.agents/skills/verify-blip/wsclient`. It SKIPs without that binary. A preinstalled lint built with an older Go refuses this module (AGENTS.md).
 - `vuln` runs `govulncheck ./...` (CI's govulncheck job) with the govulncheck on PATH or in `$(go env GOPATH)/bin`. It SKIPs without one and needs network for the vulnerability database.
 - `health` requires `GET /` to return 200 and `GET /test` to return `text/html`.
@@ -31,10 +31,10 @@ Each step prints `PASS`/`FAIL`/`SKIP` lines and ends with `RESULT: PASS`, `RESUL
   - Missing Origin and `Origin: http://blocked.test` each get HTTP 403.
   - Two clients connect with the allowed Origin. The client waits for each address to appear in the registration log.
   - The sender sends `{"content":"<hi> & bye","extra":1}`, and the receiver gets exactly `{"content":"\u003chi\u003e \u0026 bye"}`.
-  - Only a read timeout establishes sender silence. A disconnect, echo, wrong frame type or unexpected bytes fail the command.
+  - After delivery, both sockets must time out on their next read. A second frame fails the check. A disconnect, echo, wrong frame type or unexpected bytes fail the command.
 - `limits` uses fresh pairs to check delivery at 100 bytes, close 1009 at 101 bytes, and delivery of messages 1, 2 and a post-refill marker while message 3 is dropped.
 - `shutdown` launches a server, exchanges a message, sends SIGTERM with both clients connected and requires two disconnects, TCP refusal, graceful shutdown logs and process exit 0.
-- `all` runs doctor, test, lint, vuln, launch, health, relay, limits, shutdown and cleanup. It stops after doctor if doctor fails. The pre-PR commands in AGENTS.md also cover module verification, tidiness, the full build and benchmarks.
+- `all` runs doctor, shell regressions, test, lint, vuln, launch, health, relay, limits, shutdown and cleanup. The shell regressions use synthetic test events and separate loopback servers to check lost or changed PID files. It stops after doctor if doctor fails. The pre-PR commands in AGENTS.md also cover module verification, tidiness, the full build and benchmarks.
 
 Go tooling skips directories that start with `.` in `./...`, so the skill names `./.agents/skills/verify-blip/wsclient` explicitly when testing the verifier itself.
 
@@ -42,7 +42,7 @@ Feature recipes are in [`features/README.md`](features/README.md).
 
 ## Evidence
 
-Artifacts go to `$BLIP_VERIFY_ARTIFACTS`, default `/tmp/blip-verify/<run-id>`. Set `BLIP_VERIFY_RUN=<id>` to keep several steps together. Commands captured through the script’s `run` helper write `<name>.cmd`, `.stdout`, `.stderr` and `.exit`. The server log is `server.log`, and the response bodies are `health.body` and `testpage.html`. See `relay.stdout`, `limits.stdout`, `shutdown.stdout` and the corresponding stderr and exit files. The launching shell records the server’s own exit status in `server.exit` during shutdown.
+Each invocation prints its private directory under `/tmp/blip-verify/`. Set `BLIP_VERIFY_RUN=<id>` to keep steps together in `/tmp/blip-verify/<id>`, or set `BLIP_VERIFY_ARTIFACTS` to override the path. Use different paths for concurrent runs. Commands captured through the script’s `run` helper write `<name>.cmd`, `.stdout`, `.stderr` and `.exit`. The server log is `server.log`, and the response bodies are `health.body` and `testpage.html`. See `relay.stdout`, `limits.stdout`, `shutdown.stdout` and the corresponding stderr and exit files. Shutdown uses the PID held by the launching shell and records the child’s exit status in `server.exit`. A missing or mismatched PID file fails verification even if that child exits cleanly.
 
 ## Cleanup
 

@@ -22,14 +22,14 @@ func main() {
 	addr := flag.String("addr", "", "loopback host:port of the server")
 	origin := flag.String("origin", "", "allowed Origin header")
 	mode := flag.String("mode", "relay", "relay, limits or shutdown")
-	log := flag.String("log", "", "Blip log for the registration barrier")
+	artifacts := flag.String("artifacts", "", "run directory with the Blip registration log")
 	flag.Parse()
 	host, _, err := net.SplitHostPort(*addr)
 	if err != nil || !net.ParseIP(host).IsLoopback() || *origin == "" {
 		fmt.Fprintln(os.Stderr, "expected a loopback address and allowed origin")
 		os.Exit(2)
 	}
-	if err := check(*addr, *origin, *mode, *log); err != nil {
+	if err := check(*addr, *origin, *mode, *artifacts); err != nil {
 		fmt.Fprintln(os.Stderr, "FAIL", err)
 		os.Exit(1)
 	}
@@ -49,7 +49,7 @@ func dial(url, origin string) (*websocket.Conn, int, error) {
 	return c, resp.StatusCode, err
 }
 
-func check(addr, origin, mode, log string) error {
+func check(addr, origin, mode, artifacts string) error {
 	url := "ws://" + addr + "/ws"
 	switch mode {
 	case "relay":
@@ -64,20 +64,20 @@ func check(addr, origin, mode, log string) error {
 			}
 			fmt.Printf("Origin %q refused with HTTP 403\n", o)
 		}
-		return pair(url, origin, log, relay)
+		return pair(url, origin, artifacts, relay)
 	case "limits":
-		if err := pair(url, origin, log, sizeLimit); err != nil {
+		if err := pair(url, origin, artifacts, sizeLimit); err != nil {
 			return err
 		}
-		return pair(url, origin, log, rateLimit)
+		return pair(url, origin, artifacts, rateLimit)
 	case "shutdown":
-		return pair(url, origin, log, shutdown)
+		return pair(url, origin, artifacts, shutdown)
 	default:
 		return fmt.Errorf("unknown mode %q", mode)
 	}
 }
 
-func pair(url, origin, log string, run func(*websocket.Conn, *websocket.Conn) error) error {
+func pair(url, origin, artifacts string, run func(*websocket.Conn, *websocket.Conn) error) error {
 	var clients [2]*websocket.Conn
 	for i := range clients {
 		c, _, err := dial(url, origin)
@@ -88,8 +88,8 @@ func pair(url, origin, log string, run func(*websocket.Conn, *websocket.Conn) er
 		clients[i] = c
 		// Upgrade completes before registration. Match this connection, since
 		// previous probes use the same server and have their own log entries.
-		if log != "" {
-			if err := waitRegistered(log, c.LocalAddr()); err != nil {
+		if artifacts != "" {
+			if err := waitRegistered(artifacts, c.LocalAddr()); err != nil {
 				return err
 			}
 		}
@@ -98,11 +98,17 @@ func pair(url, origin, log string, run func(*websocket.Conn, *websocket.Conn) er
 	return run(clients[0], clients[1])
 }
 
-func waitRegistered(log string, addr net.Addr) error {
+func waitRegistered(artifacts string, addr net.Addr) error {
+	root, err := os.OpenRoot(artifacts)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = root.Close() }()
+
 	marker := []byte(fmt.Sprintf(`msg="client registered" addr=%s `, addr))
 	until := time.Now().Add(readWait)
 	for time.Now().Before(until) {
-		data, err := os.ReadFile(log) //nolint:gosec // The launching script supplies its own server log.
+		data, err := root.ReadFile("server.log")
 		if err != nil {
 			return err
 		}
@@ -169,7 +175,10 @@ func relay(sender, receiver *websocket.Conn) error {
 	if err := receive(receiver, `{"content":"\u003chi\u003e \u0026 bye"}`); err != nil {
 		return err
 	}
-	return quiet(sender, "sender")
+	if err := quiet(sender, "sender"); err != nil {
+		return err
+	}
+	return quiet(receiver, "receiver")
 }
 
 func sizeLimit(sender, receiver *websocket.Conn) error {

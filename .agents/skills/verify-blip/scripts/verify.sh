@@ -2,14 +2,24 @@
 # Drive Blip the way two WebSocket clients do and keep the evidence.
 # Usage: verify.sh <doctor|build|test|lint|vuln|launch|health|relay|limits|shutdown|stop|cleanup|all>
 set -uo pipefail
+umask 077
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(git -C "$HERE" rev-parse --show-toplevel)"
-RUN_ID="${BLIP_VERIFY_RUN:-$(date +%Y%m%d-%H%M%S)}"
-ART="${BLIP_VERIFY_ARTIFACTS:-/tmp/blip-verify/$RUN_ID}"
+if [ -n "${BLIP_VERIFY_ARTIFACTS:-}" ]; then
+  ART="$BLIP_VERIFY_ARTIFACTS"
+elif [ -n "${BLIP_VERIFY_RUN:-}" ]; then
+  ART="/tmp/blip-verify/$BLIP_VERIFY_RUN"
+else
+  mkdir -p /tmp/blip-verify || exit 1
+  ART="$(mktemp -d /tmp/blip-verify/run.XXXXXXXX)" || exit 1
+fi
+mkdir -p "$ART" || exit 1
+ART="$(cd "$ART" && pwd)" || exit 1
+echo "artifacts: $ART"
 WORK="$ART/work"
 BIN="$WORK/blip"
-mkdir -p "$ART" "$WORK"
+mkdir -p "$WORK" || exit 1
 cd "$ROOT" || exit 1
 
 FAILED=0
@@ -35,7 +45,6 @@ expect() {
 port() { cat "$ART/server.port" 2>/dev/null; }
 
 doctor() {
-  echo "artifacts: $ART"
   echo "repo: $ROOT @ $(git rev-parse --short HEAD) ($(git rev-parse --abbrev-ref HEAD))"
   command -v go >/dev/null || { echo "  FAIL go not on PATH"; return 1; }
   local want; want="$(sed -n 's/^go //p' go.mod)"
@@ -51,12 +60,23 @@ doctor() {
 
 build() { run build go build -o "$BIN" ./cmd/server; }
 
+test_suite() {
+  local name="$1" rc
+  shift
+  run "$name" go test -json -race -count=1 "$@" || FAILED=1
+  # The JSON stream distinguishes named skips from packages with no test files.
+  python3 "$HERE/test_results.py" "$name" < "$ART/$name.stdout"
+  rc=$?
+  case "$rc" in
+    0) ;;
+    3) SKIPPED=1 ;;
+    *) FAILED=1 ;;
+  esac
+}
+
 test_go() {
-  run client-test go test -race -count=1 "$CLIENT" || FAILED=1
-  run test go test -race -shuffle=on ./... || FAILED=1
-  expect "go test -race exits 0" "$ART/test.exit" "^0$"
-  if grep -E "^(FAIL|--- FAIL)" "$ART/test.stdout" > "$ART/test.failures"; then echo "  FAIL $(wc -l < "$ART/test.failures") failing lines in test.stdout"; FAILED=1; fi
-  echo "  $(grep -c '^ok ' "$ART/test.stdout") packages ok"
+  test_suite client-test "$CLIENT"
+  test_suite test -shuffle=on ./...
 }
 
 lint() {
@@ -108,7 +128,7 @@ health() {
 probe() {
   local mode="$1" p
   p="$(port)" || { echo "  FAIL no server; run launch first"; return 1; }
-  run "$mode" go run "$CLIENT" -mode "$mode" -addr "127.0.0.1:$p" -origin "http://localhost:$p" -log "$ART/server.log"
+  run "$mode" go run "$CLIENT" -mode "$mode" -addr "127.0.0.1:$p" -origin "http://localhost:$p" -artifacts "$ART"
 }
 
 check_clients() {
@@ -121,13 +141,23 @@ check_clients() {
 }
 
 stop() {
-  [ -s "$ART/server.pid" ] || return 0
-  local pid i rc
-  pid="$(cat "$ART/server.pid")"
-  if ! [[ "$pid" =~ ^[1-9][0-9]+$ ]] || { [ -n "$SERVER_PID" ] && [ "$pid" != "$SERVER_PID" ]; }; then
-    echo "  FAIL invalid or mismatched server PID"
-    FAILED=1
-    return 1
+  local pid i rc recorded
+  recorded="$(cat "$ART/server.pid" 2>/dev/null)"
+  if [ -n "$SERVER_PID" ]; then
+    # Never redirect a signal to a substituted PID or abandon our own child.
+    pid="$SERVER_PID"
+    if [ "$recorded" != "$pid" ]; then
+      echo "  FAIL missing or mismatched server PID"
+      FAILED=1
+    fi
+  else
+    [ -n "$recorded" ] || return 0
+    pid="$recorded"
+    if ! [[ "$pid" =~ ^[1-9][0-9]+$ ]]; then
+      echo "  FAIL invalid server PID"
+      FAILED=1
+      return 1
+    fi
   fi
   if ! kill -TERM "$pid" 2>/dev/null; then
     echo "  FAIL server already exited or could not be signalled"
@@ -143,15 +173,18 @@ stop() {
   if [ "$pid" = "$SERVER_PID" ]; then
     wait "$pid"
     rc=$?
-    echo "$rc" > "$ART/server.exit"
+    echo "$rc" > "$ART/server.exit" || FAILED=1
+    [ "$rc" = 0 ] || FAILED=1
+    SERVER_PID=
     expect "server exited cleanly" "$ART/server.exit" "^0$"
   fi
-  rm -f "$ART/server.pid"
+  if [ "$recorded" = "$pid" ]; then rm -f "$ART/server.pid"; fi
   echo "  stopped pid $pid"
 }
 
 shutdown() {
   # Do not signal a previously launched server. We need to wait for our own child.
+  [ -n "$SERVER_PID" ] || { echo "  FAIL no child to verify"; FAILED=1; return 1; }
   : > "$ART/shutdown.stdout"
   probe shutdown &
   local client=$! i
@@ -191,12 +224,19 @@ case "$STEP" in
   cleanup) cleanup ;;
   all|shutdown)
     if doctor; then
-      if [ "$STEP" = all ]; then test_go; lint; vuln; fi
+      if [ "$STEP" = all ]; then
+        run shell-test bash "$HERE/verify_test.sh" || FAILED=1
+        test_go
+        lint
+        vuln
+      fi
       if launch; then
         if [ "$STEP" = all ]; then health; check_clients relay; check_clients limits; fi
         shutdown
+        rm -rf "$WORK"
+      elif [ -n "$SERVER_PID" ]; then
+        cleanup
       fi
-      if [ -n "$SERVER_PID" ]; then cleanup; fi
     else
       FAILED=1
       echo "  doctor failed: not driving this checkout"
