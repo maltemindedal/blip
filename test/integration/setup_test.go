@@ -14,7 +14,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"net"
 	"net/http"
 	"runtime"
@@ -68,17 +67,21 @@ func launch(svc *server.Service, addr string, run func(context.Context) error) *
 	return s
 }
 
-func reserveLifecyclePort(addr string, timeout time.Duration) (net.PacketConn, error) {
-	deadline := time.Now().Add(timeout)
+func reserveLifecyclePort(addr string) (*net.UDPConn, error) {
+	candidate, err := net.ResolveUDPAddr("udp4", addr)
+	if err != nil {
+		return nil, err
+	}
+
+	// Keep the defaults 18082–18086 in separate sequences. Only a UDP
+	// conflict selects another port. Run owns the TCP bind and its errors.
+	const stride = 10
 	for {
-		lock, err := net.ListenPacket("udp4", addr)
-		if !lifecyclePortInUse(err) {
+		lock, err := net.ListenUDP("udp4", candidate)
+		if !lifecyclePortInUse(err) || candidate.Port > 65535-stride {
 			return lock, err
 		}
-		if !time.Now().Before(deadline) {
-			return nil, fmt.Errorf("timed out after %v waiting for UDP lifecycle lock: %w", timeout, err)
-		}
-		time.Sleep(pollInterval)
+		candidate.Port += stride
 	}
 }
 
@@ -89,24 +92,23 @@ func lifecyclePortInUse(err error) bool {
 		(runtime.GOOS == "windows" && errors.Is(err, wsaEAddrInUse))
 }
 
-// startService runs a service on port, bound to [loopbackHost], driven exactly
+// startService prefers port on [loopbackHost] and drives the service exactly
 // the way main drives it: New, then Run under a context the test cancels. It
 // returns once the service is accepting requests, and stops it when the test
 // ends if the test did not stop it itself.
 func startService(t *testing.T, port string) *testService {
 	t.Helper()
 
-	addr := loopbackHost + port
-
 	// Reserve the same port on UDP before Run binds TCP. This coordinates
 	// checkouts even with separate temp directories, and the OS releases
 	// the socket if the test process dies. Register cleanup first so the
 	// reservation outlives shutdown and the tests' final refusal checks.
-	lock, err := reserveLifecyclePort(addr, 30*time.Second)
+	lock, err := reserveLifecyclePort(loopbackHost + port)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = lock.Close() })
+	addr := lock.LocalAddr().String()
 
 	cfg := server.NewConfig()
 	cfg.Port = addr
@@ -118,9 +120,13 @@ func startService(t *testing.T, port string) *testService {
 	svc := server.New(cfg)
 
 	svcTest := launch(svc, addr, svc.Run)
-	t.Cleanup(func() { _ = svcTest.shutdown(t) })
+	t.Cleanup(func() {
+		if err := svcTest.shutdown(t); err != nil {
+			t.Errorf("Service run returned an error: %v", err)
+		}
+	})
 
-	waitForServer(t, svcTest.URL()+"/", shutdownBudget)
+	waitForServer(t, svcTest, shutdownBudget)
 	return svcTest
 }
 

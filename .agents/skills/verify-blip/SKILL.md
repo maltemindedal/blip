@@ -15,7 +15,7 @@ Each step prints `PASS`/`FAIL`/`SKIP` lines and ends with `RESULT: PASS`, `RESUL
 
 ## Launch
 
-`verify.sh launch` builds `./cmd/server` into the run's work dir. It picks a free loopback port and starts the server with `SERVER_PORT=127.0.0.1:<port>`, `ALLOWED_ORIGINS=http://localhost:<port>` and `LOG_LEVEL=debug`. The server is ready when the log shows `msg="server listening"` and `GET /` returns 200. The PID goes in `server.pid` and the port in `server.port`. Use only this skill's launch. The integration tests own the fixed ports 18082 to 18086, and a random port never collides with them. Teardown is `verify.sh stop` (SIGTERM, which drives graceful shutdown).
+`verify.sh launch` builds `./cmd/server` into the run's work dir. It picks a free loopback port and starts the server with `SERVER_PORT=127.0.0.1:<port>`, `ALLOWED_ORIGINS=http://localhost:<port>` and `LOG_LEVEL=debug`. The server is ready when the log shows `msg="server listening"` and `GET /` returns 200. The PID goes in `server.pid` and the port in `server.port`. Use only this skill's launch. The lifecycle tests default to ports 18082 to 18086 and choose another loopback port on a UDP reservation conflict. Teardown is `verify.sh stop` (SIGTERM, which drives graceful shutdown).
 
 ## Doctor
 
