@@ -2,7 +2,7 @@
 # Produces a minimal, non-root production image.
 
 # Stage 1: build
-FROM golang:1.26.12-alpine AS builder
+FROM --platform=$BUILDPLATFORM golang:1.26.12-alpine AS builder
 
 WORKDIR /build
 
@@ -14,11 +14,12 @@ RUN go mod download && go mod verify
 COPY . .
 
 ARG VERSION=dev
-ARG TARGETOS=linux
-ARG TARGETARCH=amd64
+ARG TARGETOS
+ARG TARGETARCH
 
 # -trimpath strips filesystem paths; -s -w drops the symbol and DWARF tables.
-RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build \
+RUN --mount=type=cache,id=blip-go-build-${TARGETOS}-${TARGETARCH},target=/root/.cache/go-build \
+    CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build \
     -trimpath \
     -ldflags="-s -w -X main.Version=${VERSION}" \
     -o blip \

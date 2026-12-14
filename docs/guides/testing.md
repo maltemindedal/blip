@@ -66,10 +66,15 @@ make test-integration      # ./test/integration/... only
 make race                  # -race without -v
 ```
 
-Plain Go:
+When sharing a machine, `AGENT_TEST_WORKERS=2 make race` limits Go to two package jobs on Unix.
+The hint applies to the Make test, coverage and benchmark targets and to `verify.sh`. Use a
+positive decimal integer without leading zeros. Invalid hints are ignored. An explicit `-p`
+in `GOFLAGS` takes precedence. The helper leaves smaller `GOMAXPROCS` settings alone and
+doesn't change parallelism within a test binary. Plain Go commands take `-p` directly.
 
 ```bash
 go test ./...                                   # everything
+go test -p 2 -race -shuffle=on ./...             # two package jobs, fresh race tests
 go test -v -race ./internal/server                                        # one package
 go test -v -race -run '^TestHubShutdownIsIdempotent$' ./internal/server  # one test
 ```
@@ -150,8 +155,10 @@ Follow the conventions already in the suite:
   `startHub` or `New` directly and leaves the hub running fails the run even though it passes. The
   integration suite has no such check. The one thing still shared by the
   process is the logger, so `TestShutdownStopsAcceptingBeforeDrainingClients` — which reads the
-  shutdown ordering off `server.SetLogger` — stays serial. Fixed listen ports are fine in parallel as
-  long as no two tests pick the same one.
+  shutdown ordering off `server.SetLogger` — stays serial. For lifecycle tests, give each test a
+  separate TCP port. `startService` holds the matching loopback UDP port until cleanup, including
+  assertions after shutdown. Other checkouts wait up to 30 seconds for that port. Tests on
+  different ports can still run together.
 - Prefer waiting on a channel or polling with a deadline over `time.Sleep` for synchronization. The
   hub's `ClientCount()` is answered by its own event loop, so a reply proves every registration,
   unregistration, and broadcast queued before it has been processed — that is the barrier to wait on,
@@ -201,8 +208,10 @@ failure message names the file to edit and the fix.
 | `TestMakefileDocumentedTargetsHaveRules`   | Every `## name:` help comment is followed by its `name:` rule line            |
 | `TestMakefileDryRunsEveryDocumentedTarget` | `make -n <target>` succeeds for each documented target (skipped without make) |
 | `TestMakefilePreservesGoCaches`            | Unix and Windows dry runs of `clean`, `all`, `ci-local`, and `release` remove `./bin` without calling `go clean` (skipped without make) |
+| `TestMakefileTestWorkers`                  | Package limits and race flags passed to Go by `make race` on Unix |
 | `TestToolPinsAgreeWithCI`                  | golangci-lint and govulncheck versions match `ci.yml`; neither is `@latest`   |
 | `TestGoVersionAgreesWithGoMod`             | Go versions named in docs and the Dockerfile match `go.mod`                   |
+| `TestDockerTargetArgs`                     | The Dockerfile accepts BuildKit's target OS and architecture without defaults |
 | `TestDocIdentifiersExist`                  | Test, benchmark and helper names in docs are declared in some `.go` file      |
 | `TestAlertTableMatchesLogCalls`            | The alert table's `msg` and level match a `slog` call                         |
 | `TestDocsQuoteLogMsgsExactly`              | Log `msg` strings quoted in docs match the code's capitalization              |
