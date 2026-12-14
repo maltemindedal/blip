@@ -168,7 +168,11 @@ func TestMakefileTestWorkers(t *testing.T) {
 	const stub = `#!/bin/sh
 case "$1" in
     tool) printf '  -c int\n    concurrency (default %s)\n' "$GOMAXPROCS" ;;
-    env) echo "$GOFLAGS" ;;
+    env)
+        # Simulate a persisted setting. A plain go env would return JSON.
+        [ -z "$GOFLAGS" ] || exit 1
+        [ "$*" = "env -json=false -u=false -w=false -changed=false GOFLAGS" ] || exit 1
+        echo "-json -short" ;;
     *) echo "$GOFLAGS $*" ;;
 esac
 `
@@ -179,6 +183,8 @@ esac
 	for _, tc := range []struct{ hint, procs, flags, want string }{
 		{"", "8", "-short", "-short"},
 		{"2", "8", "-short", "-p=2 -short"},
+		{"2", "8", "-json -short", "-p=2 -json -short"},
+		{"2", "8", "", "-p=2 -json -short"},
 		{"1", "8", "-p=3", "-p=1 -p=3"},
 		{"4", "1", "-short", "-short"},
 		{"4", "2", "-short", "-short"},

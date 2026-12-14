@@ -14,7 +14,8 @@ case "$workers" in
             s/.*(default \([0-9][0-9]*\))$/\1/p
         }')
         if [ "$workers" -lt "$limit" ] 2>/dev/null; then
-            flags=$(go env GOFLAGS)
+            # Persisted GOFLAGS can change go env's output or even enable writes.
+            flags=${GOFLAGS:-$(go env -json=false -u=false -w=false -changed=false GOFLAGS)}
             export GOFLAGS="-p=$workers $flags"
         fi
         ;;
