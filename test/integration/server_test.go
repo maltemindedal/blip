@@ -49,7 +49,19 @@ func TestUnmatchedPathsServeHealth(t *testing.T) {
 func TestFullServerIntegration(t *testing.T) {
 	t.Parallel()
 
-	svc := startService(t, ":18086")
+	const port = ":18086"
+	svc := startService(t, port)
+	other := startService(t, port)
+	if other.addr == svc.addr {
+		t.Fatalf("both services used %s", svc.addr)
+	}
+
+	checkRunningService(t, svc)
+	checkRunningService(t, other)
+}
+
+func checkRunningService(t *testing.T, svc *testService) {
+	t.Helper()
 
 	resp := makeRequest(t, http.MethodGet, svc.URL()+"/")
 	assertStatusCode(t, resp, http.StatusOK)
@@ -62,7 +74,7 @@ func TestFullServerIntegration(t *testing.T) {
 
 	// Other lifecycle tests check for refusal after shutdown. A second
 	// checkout must still be excluded until the test finishes.
-	if lock, err := reserveLifecyclePort(svc.addr, 0); err == nil {
+	if lock, err := net.ListenPacket("udp4", svc.addr); err == nil {
 		_ = lock.Close()
 		t.Error("lifecycle port was available to another test before cleanup")
 	} else if !lifecyclePortInUse(err) {
@@ -73,7 +85,7 @@ func TestFullServerIntegration(t *testing.T) {
 func TestLifecyclePortInvalidAddress(t *testing.T) {
 	t.Parallel()
 
-	lock, err := reserveLifecyclePort(loopbackHost+":65536", 0)
+	lock, err := reserveLifecyclePort(loopbackHost + ":65536")
 	if err == nil {
 		_ = lock.Close()
 		t.Fatal("reserved an invalid UDP port")

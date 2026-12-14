@@ -25,17 +25,22 @@ func waitFor(t *testing.T, timeout time.Duration, what string, cond func() bool)
 	t.Fatalf("timed out after %v waiting for %s", timeout, what)
 }
 
-func waitForServer(t *testing.T, url string, timeout time.Duration) {
+func waitForServer(t *testing.T, svc *testService, timeout time.Duration) {
 	t.Helper()
 
+	url := svc.URL() + "/"
 	client := &http.Client{Timeout: pollInterval * 10}
 	waitFor(t, timeout, "server at "+url+" to accept requests", func() bool {
 		resp, err := client.Get(url)
-		if err != nil {
-			return false
+		if err == nil {
+			_ = resp.Body.Close()
 		}
-		_ = resp.Body.Close()
-		return true
+		// Run sends once to the buffered channel. Leave its result for
+		// shutdown so cleanup can still report a failed TCP bind.
+		if len(svc.done) != 0 {
+			t.Fatalf("Service at %s exited during startup: %v", url, svc.shutdown(t))
+		}
+		return err == nil
 	})
 }
 

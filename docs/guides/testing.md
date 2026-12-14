@@ -36,7 +36,7 @@ fails or the context is cancelled, so some of them open a listener of their own.
 **Integration tests** run the real `server.Service` on an ephemeral loopback port, through
 `Service.Serve`, and dial it with a real `gorilla/websocket` client, so they exercise the actual
 handshake, origin check, and pumps. The lifecycle tests go further and start it through `Run` on a
-fixed port, driven the way `main` drives it. They see `internal/server` through its exported API
+reserved loopback port, driven the way `main` drives it. They see `internal/server` through its exported API
 only, which is what keeps them testing the service rather than a copy of it.
 
 Checks on the package's own shape, rather than on behaviour anyone outside can call, are unit tests
@@ -108,7 +108,7 @@ hand-rolling dials and requests:
 | Helper                                            | Purpose                                                             |
 | ------------------------------------------------- | ------------------------------------------------------------------- |
 | `waitFor(t, timeout, what, cond)`                 | Poll a condition to a deadline — use instead of `time.Sleep`         |
-| `waitForServer(t, url, timeout)`                  | Block until a just-started server accepts requests                   |
+| `waitForServer(t, svc, timeout)`                  | Wait for HTTP readiness or report an early exit from `Run`          |
 | `dialUnregistered(t, wsURL, origin)`              | Dial a `ws://` URL from a given `Origin` without waiting for the hub; closed when the test ends |
 | `connectWebSocket(url)`                           | Dial with the default dev origin; returns an error instead of failing |
 | `sendMessage(conn, content)`                      | Send `{"content": ...}`                                              |
@@ -123,7 +123,7 @@ its own counts as used whether or not anything calls it.
 real `server.Service` with a hub of its own, on an ephemeral port and the default settings),
 `newConfiguredTestServer` (the same, with a callback that varies the config first — the listener is
 opened before the service is built, so its own origin is already on the allow-list), `startService`
-(the same service started through `Run` on a fixed port, stopped by cancelling its context), `dial` /
+(the same service started through `Run` on a reserved port, stopped by cancelling its context), `dial` /
 `dialPair` / `dialClients` (which return only once the hub has registered every connection), and
 `waitForUnregister`. Prefer those to a raw dial: they make client-count assertions exact.
 
@@ -151,9 +151,12 @@ Follow the conventions already in the suite:
   integration suite has no such check. The one thing still shared by the
   process is the logger, so `TestShutdownStopsAcceptingBeforeDrainingClients` — which reads the
   shutdown ordering off `server.SetLogger` — stays serial. For lifecycle tests, give each test a
-  separate TCP port. `startService` holds the matching loopback UDP port until cleanup, including
-  assertions after shutdown. Other checkouts wait up to 30 seconds for that port. Tests on
-  different ports can still run together.
+  separate default port on 127.0.0.1 (currently 18082–18086). `startService` reserves the matching
+  UDP port until cleanup, including assertions after shutdown. If that UDP port is in use, the
+  helper immediately tries ports in steps of ten (for example, 18086, 18096, 18106). Use the
+  returned service's address for requests and refusal checks. `TestFullServerIntegration`
+  requests 18086 twice to exercise contention, so it normally uses both 18086 and 18096.
+  Invalid addresses and TCP bind failures fail the test.
 - Prefer waiting on a channel or polling with a deadline over `time.Sleep` for synchronization. The
   hub's `ClientCount()` is answered by its own event loop, so a reply proves every registration,
   unregistration, and broadcast queued before it has been processed — that is the barrier to wait on,
