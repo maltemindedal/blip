@@ -1,6 +1,6 @@
 ---
 name: verify-blip
-description: Drive Blip (single-binary Go WebSocket relay) the way two browser tabs do and capture proof. It runs the race tests and lint, launches its own server on a free loopback port, checks / and /test, and relays a message between two real WebSocket clients, covering Origin refusal, normalization and sender exclusion. Use before claiming a Blip change works.
+description: Drive Blip (single-binary Go WebSocket relay) the way two browser tabs do and capture proof. It runs the race tests and lint, launches its own server on a free loopback port, checks / and /test, and relays a message between two real WebSocket clients, covering Origin refusal, normalization, sender exclusion, size and rate limits, and SIGTERM shutdown. Use before claiming a Blip change works.
 ---
 
 # Verify Blip
@@ -8,41 +8,42 @@ description: Drive Blip (single-binary Go WebSocket relay) the way two browser t
 Users touch Blip through `/ws` (WebSocket JSON `{"content":...}`), `/` (health) and `/test` (browser page). Everything goes through one helper:
 
 ```sh
-.agents/skills/verify-blip/scripts/verify.sh <doctor|build|test|lint|vuln|launch|health|relay|stop|cleanup|all>
+.agents/skills/verify-blip/scripts/verify.sh <doctor|build|test|lint|vuln|launch|health|relay|limits|shutdown|stop|cleanup|all>
 ```
 
 Each step prints `PASS`/`FAIL`/`SKIP` lines and ends with `RESULT: PASS`, `RESULT: PASS with SKIP` or `RESULT: FAIL`. The exit code is 0 unless something failed. A SKIP still means that step is unverified.
 
 ## Launch
 
-`verify.sh launch` builds `./cmd/server` into the run's work dir. It picks a free loopback port and starts the server with `SERVER_PORT=127.0.0.1:<port>`, `ALLOWED_ORIGINS=http://localhost:<port>` and `LOG_LEVEL=debug`. The server is ready when the log shows `msg="server listening"` and `GET /` returns 200. The PID goes in `server.pid` and the port in `server.port`. Use only this skill's launch. The lifecycle tests default to ports 18082 to 18086 and choose another loopback port on a UDP reservation conflict. Teardown is `verify.sh stop` (SIGTERM, which drives graceful shutdown).
+`verify.sh launch` builds `./cmd/server` into the run's work dir. It picks a free loopback port and starts the server with `SERVER_PORT=127.0.0.1:<port>`, `ALLOWED_ORIGINS=http://localhost:<port>` and `LOG_LEVEL=debug`. To exercise boundaries reproducibly, the verifier sets `MAX_MESSAGE_SIZE=100`, `RATE_LIMIT_BURST=2` and `RATE_LIMIT_REFILL_INTERVAL=2` for its server. The server is ready when the log shows `msg="server listening"` and `GET /` returns 200. The PID goes in `server.pid` and the port in `server.port`. Use only this skill's launch. The lifecycle tests default to ports 18082 to 18086 and choose another loopback port on a UDP reservation conflict. For individual steps, export a unique `BLIP_VERIFY_RUN` before launch and reuse it for `health`, `relay`, `limits` and `cleanup`. Run `shutdown` separately with a fresh run ID so it can start and wait for its own process.
 
 ## Doctor
 
-`verify.sh doctor` is read-only. It checks that `go env GOVERSION` satisfies `go.mod` (`GOTOOLCHAIN=auto` downloads the right version), that `curl` is present, and that CI's `golangci-lint` is in `$(go env GOPATH)/bin`, where `make install-tools` puts it. It also reports whether this run's server is up.
+`verify.sh doctor` checks that `go env GOVERSION` satisfies `go.mod` (`GOTOOLCHAIN=auto` downloads the right version), that `curl` and `python3` are present, and whether `golangci-lint` is in `$(go env GOPATH)/bin`, where `make install-tools` puts it. It also reports whether this run's server is up.
 
 ## Drive
 
-- `test` runs `go test -race -shuffle=on ./...`, CI's test command, and requires exit 0 with no FAIL lines.
-- `lint` runs `$(go env GOPATH)/bin/golangci-lint run --timeout=10m`. It SKIPs without that binary. A preinstalled lint built with an older Go refuses this module (AGENTS.md).
+- `test` runs `go test -json -race -count=1` on the client package and then on `-shuffle=on ./...`. Both suites must run tests. Named skips produce `PASS with SKIP` and include the package and test name. Packages without test files are ignored. Raw JSON events are in `client-test.stdout` and `test.stdout`.
+- `lint` runs `$(go env GOPATH)/bin/golangci-lint run --timeout=10m ./... ./.agents/skills/verify-blip/wsclient`. It SKIPs without that binary. A preinstalled lint built with an older Go refuses this module (AGENTS.md).
 - `vuln` runs `govulncheck ./...` (CI's govulncheck job) with the govulncheck on PATH or in `$(go env GOPATH)/bin`. It SKIPs without one and needs network for the vulnerability database.
 - `health` requires `GET /` to return 200 and `GET /test` to return `text/html`.
 - `relay` runs `go run ./.agents/skills/verify-blip/wsclient`, a real gorilla/websocket client.
-  - A handshake without `Origin` gets 403.
-  - Two clients connect with the allowed Origin.
+  - Missing Origin and `Origin: http://blocked.test` each get HTTP 403.
+  - Two clients connect with the allowed Origin. The client waits for each address to appear in the registration log.
   - The sender sends `{"content":"<hi> & bye","extra":1}`, and the receiver gets exactly `{"content":"\u003chi\u003e \u0026 bye"}`.
-  - The sender gets nothing back.
-  - The server log shows `client registered ... total_clients=2`.
-- `all` runs doctor, test, lint, vuln, launch, health, relay and cleanup. It stops after doctor if doctor fails.
+  - After delivery, both sockets must time out on their next read. A second frame fails the check. A disconnect, echo, wrong frame type or unexpected bytes fail the command.
+- `limits` uses fresh pairs to check delivery at 100 bytes, close 1009 at 101 bytes, and delivery of messages 1, 2 and a post-refill marker while message 3 is dropped.
+- `shutdown` launches a server, exchanges a message, sends SIGTERM with both clients connected and requires two disconnects, TCP refusal, graceful shutdown logs and process exit 0.
+- `all` runs doctor, shell regressions, test, lint, vuln, launch, health, relay, limits, shutdown and cleanup. The shell regressions use synthetic test events and separate loopback servers to check lost or changed PID files. It stops after doctor if doctor fails. The pre-PR commands in AGENTS.md also cover module verification, tidiness, the full build and benchmarks.
 
-Go tooling skips directories that start with `.`, so `wsclient` is not part of `./...`. It adds no dependency and is invisible to build, test, lint, `go mod tidy` and govulncheck.
+Go tooling skips directories that start with `.` in `./...`, so the skill names `./.agents/skills/verify-blip/wsclient` explicitly when testing the verifier itself.
 
 Feature recipes are in [`features/README.md`](features/README.md).
 
 ## Evidence
 
-Artifacts go to `$BLIP_VERIFY_ARTIFACTS`, default `/tmp/blip-verify/<run-id>`. Set `BLIP_VERIFY_RUN=<id>` to keep several steps together. Each step writes `<name>.cmd`, `.stdout`, `.stderr` and `.exit`. The server log is `server.log`, and the response bodies are `health.body` and `testpage.html`. Relay proof is the observed frames plus the hub's log lines, not a unit test.
+Each invocation prints its private directory under `/tmp/blip-verify/`. Set `BLIP_VERIFY_RUN=<id>` to keep steps together in `/tmp/blip-verify/<id>`, or set `BLIP_VERIFY_ARTIFACTS` to override the path. Use different paths for concurrent runs. Commands captured through the script’s `run` helper write `<name>.cmd`, `.stdout`, `.stderr` and `.exit`. The server log is `server.log`, and the response bodies are `health.body` and `testpage.html`. See `relay.stdout`, `limits.stdout`, `shutdown.stdout` and the corresponding stderr and exit files. Shutdown uses the PID held by the launching shell and records the child’s exit status in `server.exit`. A missing or mismatched PID file fails verification even if that child exits cleanly.
 
 ## Cleanup
 
-`verify.sh cleanup` stops only the PID in this run's `server.pid`, never anything by name. It removes the work dir (the binary) and keeps every artifact.
+`verify.sh cleanup` stops only the PID in this run's `server.pid`, never anything by name. It removes the work dir (the binary) and keeps the evidence. Forced termination fails verification. A separate `stop` invocation cannot collect another shell’s child status.

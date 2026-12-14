@@ -11,6 +11,7 @@ The maintained source for verifying Blip's user-facing behavior. Read this index
 ## Driving conventions
 
 - Run every step through `.agents/skills/verify-blip/scripts/verify.sh`.
+- Export a unique `BLIP_VERIFY_RUN` for steps sharing a launch. Use a fresh run for standalone `shutdown` or `all`.
 - Non-browser clients must send an allowed `Origin`. `wsclient -origin` does.
 
 ## Proof and skip reporting
@@ -26,4 +27,5 @@ Each feature file has an H1, a paragraph, then `Sub-features`, `How to get to it
 - [Message relay](./relay.md) covers the broadcast to other clients, normalization, and sender exclusion.
 - [Origin check](./origin-check.md) covers refusing handshakes from disallowed or missing origins.
 - [Health and test page](./health-and-test-page.md) covers `/` and `/test`.
-- [Rate and size limits](./limits.md) is mapped but not yet automated.
+- [Rate and size limits](./limits.md) covers exact byte boundaries, throttling and recovery.
+- [Graceful shutdown](./shutdown.md) covers SIGTERM with two connected clients.

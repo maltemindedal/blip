@@ -432,18 +432,7 @@ func TestWebSocketMessageSizeLimit(t *testing.T) {
 		t.Fatalf("Test payload is not oversized: %d bytes", len(oversizedPayload))
 	}
 
-	if err := sender.WriteMessage(websocket.TextMessage, oversizedPayload); err != nil && !websocket.IsCloseError(err, websocket.CloseMessageTooBig) {
-		t.Fatalf("Unexpected error writing oversized message: %v", err)
-	}
-
-	expectNoMessage(t, receiver, 200*time.Millisecond)
-
-	if err := sender.SetReadDeadline(time.Now().Add(200 * time.Millisecond)); err != nil {
-		t.Fatalf(errMsgReadDeadline, err)
-	}
-	if _, _, readErr := sender.ReadMessage(); readErr == nil {
-		t.Fatalf("Expected connection closure after oversized message")
-	}
+	expectSizeRejection(t, sender, receiver, oversizedPayload)
 }
 
 // TestWebSocketRateLimiting checks the limiter is wired into the read pump over

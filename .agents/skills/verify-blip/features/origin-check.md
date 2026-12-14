@@ -5,6 +5,7 @@ The handshake is refused with 403 unless `Origin` is on `ALLOWED_ORIGINS`. A mis
 ## Sub-features
 
 - `origin-missing` returns 403 for a handshake with no Origin.
+- `origin-blocked` returns 403 for `http://blocked.test`.
 - `origin-allowed` lets an allowed Origin connect.
 
 ## How to get to it (user POV)
@@ -17,8 +18,8 @@ Preconditions:
 
 - `verify.sh launch` printed `PASS server ready`.
 
-- **Check.** Run `verify.sh relay`. The output shows `PASS handshake without Origin is refused with 403` and `PASS two clients connect with the allowed Origin`.
+- **Check.** Run `verify.sh relay`. Check `relay.stdout` for both HTTP 403 responses followed by two successful connections.
 
 ## Gotchas
 
-- A disallowed but present Origin is not driven yet. Add a `-origin http://evil.example` run to `wsclient` when touching `origin.go`.
+- The blocked value is an Origin header only. The client dials the local loopback address in every case. A network failure cannot satisfy a refusal check.
