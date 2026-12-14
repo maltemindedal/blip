@@ -145,12 +145,26 @@ func TestMakefileTestWorkers(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("the Makefile uses the worker helper only on Unix")
 	}
-	for _, name := range []string{"make", "sh"} {
-		if _, err := exec.LookPath(name); err != nil {
+	if _, err := exec.LookPath("make"); err != nil {
+		t.Skip("make is not on PATH")
+	}
+	// Never fall through to a real go test if the stub cannot execute.
+	dir, err := filepath.Abs(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.ContainsRune(dir, filepath.ListSeparator) {
+		t.Skip("the temporary directory cannot be a single PATH entry")
+	}
+	for _, name := range []string{"sh", "sed", "echo"} {
+		path, err := exec.LookPath(name)
+		if err != nil {
 			t.Skipf("%s is not on PATH", name)
 		}
+		if err := os.Symlink(path, filepath.Join(dir, name)); err != nil {
+			t.Fatal(err)
+		}
 	}
-	dir := t.TempDir()
 	const stub = `#!/bin/sh
 case "$1" in
     tool) printf '  -c int\n    concurrency (default %s)\n' "$GOMAXPROCS" ;;
@@ -176,7 +190,7 @@ esac
 		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 		cmd := exec.CommandContext(ctx, "make", "-s", "race", "OS=Unix")
 		cmd.Dir = repoRoot(t)
-		cmd.Env = append(cmd.Environ(), "PATH="+dir+":"+os.Getenv("PATH"), "MAKEFLAGS=", "MFLAGS=", "GNUMAKEFLAGS=",
+		cmd.Env = append(cmd.Environ(), "PATH="+dir, "MAKEFLAGS=", "MFLAGS=", "GNUMAKEFLAGS=",
 			"AGENT_TEST_WORKERS="+tc.hint, "GOMAXPROCS="+tc.procs, "GOFLAGS="+tc.flags)
 		out, err := cmd.CombinedOutput()
 		cancel()
