@@ -54,7 +54,6 @@ A failing check names the file to edit. When an agent breaks a rule that nothing
 ## Gotchas
 
 - A handshake without an `Origin` header gets 403 even when `ALLOWED_ORIGINS` is `*`; non-browser clients have to set it. The write pump coalesces queued messages into one frame separated by `\n`, so a reader splits before parsing JSON.
-- On an arm64 host, `docker build` yields an arm64 image holding an x86-64 binary: the Dockerfile's `ARG TARGETARCH=amd64` default overrides BuildKit's value. CI on amd64 is unaffected, and the docs that promise per-platform images are wrong (PR #17, N5).
 - A red "Code scanning AI findings" check on a PR comes from GitHub's Copilot agent, not from this repo; nothing in the PR can fix it.
 
 ## Agent skills

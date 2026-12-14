@@ -205,6 +205,7 @@ failure message names the file to edit and the fix.
 | `TestMakefilePreservesGoCaches`            | Unix and Windows dry runs of `clean`, `all`, `ci-local`, and `release` remove `./bin` without calling `go clean` (skipped without make) |
 | `TestToolPinsAgreeWithCI`                  | golangci-lint and govulncheck versions match `ci.yml`; neither is `@latest`   |
 | `TestGoVersionAgreesWithGoMod`             | Go versions named in docs and the Dockerfile match `go.mod`                   |
+| `TestDockerTargetArgs`                     | The Dockerfile accepts BuildKit's target OS and architecture without defaults |
 | `TestDocIdentifiersExist`                  | Test, benchmark and helper names in docs are declared in some `.go` file      |
 | `TestAlertTableMatchesLogCalls`            | The alert table's `msg` and level match a `slog` call                         |
 | `TestDocsQuoteLogMsgsExactly`              | Log `msg` strings quoted in docs match the code's capitalization              |

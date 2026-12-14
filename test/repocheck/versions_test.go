@@ -47,6 +47,17 @@ func TestGoVersionAgreesWithGoMod(t *testing.T) {
 	}
 }
 
+// TestDockerTargetArgs checks the declarations, not the compiled image.
+func TestDockerTargetArgs(t *testing.T) {
+	t.Parallel()
+	dockerfile := strings.ReplaceAll(readFile(t, "Dockerfile"), "\r\n", "\n")
+	for _, arg := range []string{"TARGETOS", "TARGETARCH"} {
+		if !strings.Contains(dockerfile, "\nARG "+arg+"\n") {
+			t.Errorf("Dockerfile: declare ARG %s without a default so BuildKit supplies the target platform", arg)
+		}
+	}
+}
+
 type tool struct {
 	name    string
 	inCI    func(ci string) string

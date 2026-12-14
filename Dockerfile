@@ -14,8 +14,8 @@ RUN go mod download && go mod verify
 COPY . .
 
 ARG VERSION=dev
-ARG TARGETOS=linux
-ARG TARGETARCH=amd64
+ARG TARGETOS
+ARG TARGETARCH
 
 # -trimpath strips filesystem paths; -s -w drops the symbol and DWARF tables.
 RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build \

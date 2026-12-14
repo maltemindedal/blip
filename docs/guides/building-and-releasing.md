@@ -105,7 +105,7 @@ docker buildx build --platform linux/amd64,linux/arm64 -t blip:latest --push .
 ```
 
 The build stage reads buildx's `TARGETOS` and `TARGETARCH` build arguments, so each manifest entry
-gets a binary for its own platform. Both default to `linux/amd64` for a plain `docker build`.
+gets a binary for its own platform. Leave both unset to use BuildKit's target platform.
 
 ## Troubleshooting
 
