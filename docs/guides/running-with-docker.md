@@ -65,7 +65,9 @@ on the host side with `-p 9090:8080` instead.
 
 **Build stage** — `golang:1.26.12-alpine`, compiles with `CGO_ENABLED=0 -trimpath -ldflags="-s -w"`
 for a static, stripped binary. `GOOS` and `GOARCH` come from buildx's `TARGETOS`/`TARGETARCH`
-arguments for the target platform.
+arguments for the target platform. The compiler runs on the builder's platform. BuildKit keeps
+Go's build cache on the builder, scoped to Blip and the target OS and architecture, so a source
+edit can reuse compiled packages. The runtime image receives only the binary from this stage.
 
 **Runtime stage** — `alpine:3.24` with `ca-certificates`, `tzdata`, and `wget`, running as the
 non-root user `blip` (UID 1000). Entry point is `/app/blip`. The health check runs
