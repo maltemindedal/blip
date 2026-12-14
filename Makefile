@@ -91,36 +91,28 @@ else
 	@echo "Clean completed"
 endif
 
-# Only opt-in local runs need the POSIX helper.
-override GO_TEST := go test
-ifneq ($(OS),Windows_NT)
-ifneq ($(value AGENT_TEST_WORKERS),)
-override GO_TEST := sh scripts/go-test.sh
-endif
-endif
-
 # Aggregate gates always execute tests, even when Go can reuse the binaries.
 override FRESH_TESTS := $(if $(filter all ci-local release,$(MAKECMDGOALS)),-count=1)
 
 ## test: Run all tests
 test:
 	@echo "Running tests..."
-	$(GO_TEST) -v -race $(FRESH_TESTS) ./...
+	go test -v -race $(FRESH_TESTS) ./...
 
 ## test-unit: Run unit tests only (the package-internal tests in ./internal/...)
 test-unit:
 	@echo "Running unit tests..."
-	$(GO_TEST) -v -race ./internal/...
+	go test -v -race ./internal/...
 
 ## test-integration: Run integration tests only
 test-integration:
 	@echo "Running integration tests..."
-	$(GO_TEST) -v -race ./test/integration/...
+	go test -v -race ./test/integration/...
 
 ## test-coverage: Run tests with coverage report
 test-coverage:
 	@echo "Running tests with coverage..."
-	$(GO_TEST) -race $(FRESH_TESTS) -coverpkg=./cmd/...,./internal/... -coverprofile=$(COVERAGE_FILE) ./...
+	go test -race $(FRESH_TESTS) -coverpkg=./cmd/...,./internal/... -coverprofile=$(COVERAGE_FILE) ./...
 	go tool cover -html=$(COVERAGE_FILE) -o $(COVERAGE_HTML)
 	@echo "Coverage report generated: $(COVERAGE_HTML)"
 	go tool cover -func=$(COVERAGE_FILE)
@@ -128,7 +120,7 @@ test-coverage:
 ## test-coverage-unit: Run unit tests with coverage report
 test-coverage-unit:
 	@echo "Running unit tests with coverage..."
-	$(GO_TEST) -v -race -coverpkg=./cmd/...,./internal/... -coverprofile=unit-$(COVERAGE_FILE) ./internal/...
+	go test -v -race -coverpkg=./cmd/...,./internal/... -coverprofile=unit-$(COVERAGE_FILE) ./internal/...
 	go tool cover -html=unit-$(COVERAGE_FILE) -o unit-$(COVERAGE_HTML)
 	@echo "Unit test coverage report generated: unit-$(COVERAGE_HTML)"
 	go tool cover -func=unit-$(COVERAGE_FILE)
@@ -136,7 +128,7 @@ test-coverage-unit:
 ## test-coverage-integration: Run integration tests with coverage report
 test-coverage-integration:
 	@echo "Running integration tests with coverage..."
-	$(GO_TEST) -v -race -coverpkg=./cmd/...,./internal/... -coverprofile=integration-$(COVERAGE_FILE) ./test/integration/...
+	go test -v -race -coverpkg=./cmd/...,./internal/... -coverprofile=integration-$(COVERAGE_FILE) ./test/integration/...
 	go tool cover -html=integration-$(COVERAGE_FILE) -o integration-$(COVERAGE_HTML)
 	@echo "Integration test coverage report generated: integration-$(COVERAGE_HTML)"
 	go tool cover -func=integration-$(COVERAGE_FILE)
@@ -249,13 +241,13 @@ license-check:
 ## bench: Run performance benchmarks
 bench:
 	@echo "Running benchmarks..."
-	$(GO_TEST) -run '^$$' -bench=. -benchmem ./...
+	go test -run '^$$' -bench=. -benchmem ./...
 
 # Check for potential race conditions
 ## race: Run tests with race detection
 race:
 	@echo "Running race detection..."
-	$(GO_TEST) -race ./...
+	go test -race ./...
 
 # Generate documentation
 ## docs: Generate documentation

@@ -14,9 +14,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
+	"runtime"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -65,6 +68,27 @@ func launch(svc *server.Service, addr string, run func(context.Context) error) *
 	return s
 }
 
+func reserveLifecyclePort(addr string, timeout time.Duration) (net.PacketConn, error) {
+	deadline := time.Now().Add(timeout)
+	for {
+		lock, err := net.ListenPacket("udp4", addr)
+		if !lifecyclePortInUse(err) {
+			return lock, err
+		}
+		if !time.Now().Before(deadline) {
+			return nil, fmt.Errorf("timed out after %v waiting for UDP lifecycle lock: %w", timeout, err)
+		}
+		time.Sleep(pollInterval)
+	}
+}
+
+func lifecyclePortInUse(err error) bool {
+	// Winsock reports WSAEADDRINUSE, distinct from Go's syscall.EADDRINUSE.
+	const wsaEAddrInUse = syscall.Errno(10048)
+	return errors.Is(err, syscall.EADDRINUSE) ||
+		(runtime.GOOS == "windows" && errors.Is(err, wsaEAddrInUse))
+}
+
 // startService runs a service on port, bound to [loopbackHost], driven exactly
 // the way main drives it: New, then Run under a context the test cancels. It
 // returns once the service is accepting requests, and stops it when the test
@@ -78,14 +102,11 @@ func startService(t *testing.T, port string) *testService {
 	// checkouts even with separate temp directories, and the OS releases
 	// the socket if the test process dies. Register cleanup first so the
 	// reservation outlives shutdown and the tests' final refusal checks.
-	waitFor(t, 30*time.Second, "UDP lifecycle lock on "+addr, func() bool {
-		lock, err := net.ListenPacket("udp4", addr)
-		if err != nil {
-			return false
-		}
-		t.Cleanup(func() { _ = lock.Close() })
-		return true
-	})
+	lock, err := reserveLifecyclePort(addr, 30*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = lock.Close() })
 
 	cfg := server.NewConfig()
 	cfg.Port = addr

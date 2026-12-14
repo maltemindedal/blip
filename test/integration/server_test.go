@@ -1,8 +1,10 @@
 package integration
 
 import (
+	"errors"
 	"net"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/maltemindedal/blip/internal/server"
@@ -60,8 +62,23 @@ func TestFullServerIntegration(t *testing.T) {
 
 	// Other lifecycle tests check for refusal after shutdown. A second
 	// checkout must still be excluded until the test finishes.
-	if lock, err := net.ListenPacket("udp4", svc.addr); err == nil {
+	if lock, err := reserveLifecyclePort(svc.addr, 0); err == nil {
 		_ = lock.Close()
 		t.Error("lifecycle port was available to another test before cleanup")
+	} else if !lifecyclePortInUse(err) {
+		t.Errorf("expected UDP address already in use, got %v", err)
+	}
+}
+
+func TestLifecyclePortInvalidAddress(t *testing.T) {
+	t.Parallel()
+
+	lock, err := reserveLifecyclePort(loopbackHost+":65536", 0)
+	if err == nil {
+		_ = lock.Close()
+		t.Fatal("reserved an invalid UDP port")
+	}
+	if _, ok := errors.AsType[*net.AddrError](err); !ok || strings.Contains(err.Error(), "timed out") {
+		t.Errorf("want the original address error without waiting, got %v", err)
 	}
 }
