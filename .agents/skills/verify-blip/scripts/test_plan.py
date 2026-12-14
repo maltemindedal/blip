@@ -50,6 +50,26 @@ class PlanTest(unittest.TestCase):
         for base in ("missing", "--help"):
             self.assertNotIn(TEST, self.plan(base, success=False))
 
+    def test_ambiguous_ref(self):
+        self.write("internal/server/hub.go")
+        self.commit()
+        self.git("tag", "base")
+        self.git("config", "core.warnAmbiguousRefs", "false")
+        self.assertNotIn(TEST, self.plan(success=False))
+        self.assertIn(TEST + "./...", self.plan("refs/heads/base"))
+
+    def test_no_clean_filter(self):
+        self.git("config", "filter.example.clean", "touch ran && cat")
+        self.git("config", "filter.example.required", "true")
+        self.write(".gitattributes", "README.md filter=example")
+        self.write("README.md", "edit")
+        self.assertIn("README.md", self.plan())
+        self.assertFalse((self.root / "ran").exists())
+        self.git("config", "filter.a=b.clean", "touch ran && cat")
+        self.write(".gitattributes", "README.md filter=a=b")
+        self.plan(success=False)
+        self.assertFalse((self.root / "ran").exists())
+
     def test_diverged_branch(self):
         self.git("checkout", "-qb", "topic")
         self.write("docs/guide.md")

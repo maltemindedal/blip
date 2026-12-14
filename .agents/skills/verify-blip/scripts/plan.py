@@ -10,9 +10,31 @@ SCRIPTS = ".agents/skills/verify-blip/scripts"
 
 
 def git(*args):
-    return subprocess.check_output([
-        "git", "--no-optional-locks", "-c", "core.fsmonitor=false", *args
-    ], env=dict(os.environ, GIT_NO_LAZY_FETCH="1"))
+    result = subprocess.run([
+        "git", "--no-optional-locks", "-c", "core.fsmonitor=false",
+        "-c", "core.warnAmbiguousRefs=true", *args
+    ], capture_output=True, env=dict(os.environ, GIT_NO_LAZY_FETCH="1"))
+    if result.stderr:
+        sys.stderr.buffer.write(result.stderr)
+    result.check_returncode()
+    # rev-parse can warn about a branch/tag collision and still choose one.
+    if args[0] == "rev-parse" and result.stderr:
+        raise ValueError("use an unambiguous full ref or commit ID")
+    return result.stdout
+
+
+def filter_overrides():
+    # An edited .gitattributes can activate a configured command even for
+    # --name-only. Disable both kinds of clean filter for this diff only.
+    options = []
+    keys = git("config", "--name-only", "-z", "--list").split(b"\0")
+    for key in set(keys):
+        if key.startswith(b"filter.") and key.endswith((b".clean", b".process")):
+            if b"=" in key:
+                raise ValueError("cannot override a filter containing '=' with git -c")
+            driver = os.fsdecode(key.rsplit(b".", 1)[0])
+            options.extend(["-c", os.fsdecode(key) + "=", "-c", driver + ".required=false"])
+    return options
 
 
 def changes(base):
@@ -34,7 +56,7 @@ def changes(base):
     for data in (
         git(*diff, forks[0], head, "--"),
         git(*diff, "--cached", head, "--"),
-        git(*diff, "--"),
+        git(*filter_overrides(), *diff, "--"),
         git("ls-files", "-z", "--others", "--exclude-standard"),
     ):
         paths.update(os.fsdecode(p) for p in data.split(b"\0") if p)

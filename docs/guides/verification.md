@@ -9,8 +9,10 @@ python3 -I .agents/skills/verify-blip/scripts/plan.py origin/main
 This read-only advisory prints paths, reasons and commands. It compares HEAD to its merge
 base with the ref, then includes staged, unstaged and non-ignored untracked paths. Deletions
 and both ends of renames count. A missing ref or ambiguous history stops the plan with an
-error. Resolve it or use the full gate. Review the diff yourself, including ignored local
-settings and changes to callers. Run suggested commands only in a trusted checkout.
+error. Use a full ref or commit ID to resolve a name collision. The planner disables clean
+filters for the working tree diff, so filtered files can appear as extra changes.
+Review the diff yourself, including ignored local settings and changes to callers.
+Run suggested commands only in a trusted checkout. If planning fails, use the full gate.
 
 ## Focused iteration
 
