@@ -102,9 +102,9 @@ channel receive-only: what `stopping()` returns cannot be closed or sent on. The
 is visible to the whole package, so code outside `hub.go` leaving it alone is still a convention,
 one that going through `stopping()` makes easy to keep. What the hub offers the rest of the package is intent: `register(ctx, client)`,
 `unregister(client)`, and `publish(msg)`. Each one owns the race a raw channel send would leave to
-its caller, because the run loop stops reading the moment shutdown is signalled: `register` and
-`publish` report `false` instead of blocking forever, and `unregister` becomes a no-op. Registration additionally gives up when the request context is done, so a client
-whose HTTP request went away never joins. Handing out the channels instead would mean every caller
+its caller, because the run loop can still select ready work while shutdown is pending.
+Once it exits, `register` and `publish` report `false` and `unregister` returns immediately.
+Registration also selects on request cancellation. Simultaneously ready cases have no priority. Handing out the channels instead would mean every caller
 re-deriving all of that.
 
 Reads obey the same rule. `ClientCount()` sends a reply channel down `countReq` and lets the run
@@ -114,11 +114,11 @@ which is what makes it a usable synchronization barrier in tests.
 
 **Client** (`client.go`) — one per connection, with two goroutines:
 
-- *read pump* — reads frames, enforces the rate limit, normalizes the payload, and hands it to
+- *read pump* — reads complete messages, checks text for valid UTF-8, enforces the rate limit, normalizes the payload, and hands it to
   `Hub.publish`. Exits on any read error and unregisters the client.
 - *write pump* — selects over the client's 256-message `send` channel, a 54-second ping ticker, and
-  the hub's `stopping()` channel. Coalesces anything already queued into the current frame, separated by
-  newlines, so a burst costs one frame rather than one per message. The frame body comes from
+  the hub's `stopping()` channel. Coalesces queued records into one WebSocket text message,
+  separated by newlines. The message body comes from
   `writeFrame`, a function of a writer and the queue, so that format is unit-tested without a socket.
 
 Splitting reads and writes is required by `gorilla/websocket`: at most one concurrent reader and one
@@ -219,7 +219,8 @@ Two consequences fall out of this design:
 Fan-out is a non-blocking send into each client's 256-slot buffer. If the buffer is full, the
 client is dropped rather than allowed to stall the hub — one slow consumer cannot block the broadcast
 loop for everyone. The trade-off is that a client on a bad network loses its connection instead of
-its messages being queued indefinitely.
+its messages being queued indefinitely. The run loop also checks sender membership before
+fan-out. Once removed, a client cannot publish even if its writer is still draining the inbox.
 
 ## Lifecycle
 
@@ -238,13 +239,12 @@ is built.
 for it to return or for the context to be done. Whichever happens, the same statements follow: every
 drain stage runs, in order, and `supervise` waits for the serving function before it returns. So a
 failure to listen, a listener that fails while serving, and a cancellation all drain the HTTP server
-and then the hub, and neither the hub nor a connection the server had already accepted outlives the
-call. `Service.serve` holds no `select` and no branch on how serving ended. A new exit cannot skip a stage, and a stage
+and then the hub, and a timeout is reported if the corresponding drain cannot finish in budget. `Service.serve` holds no `select` and no branch on how serving ended. A new exit cannot skip a stage, and a stage
 added to the list is drained on every exit. `TestSuperviseDrainsOnEveryExit` runs each way serving
 can end against the same assertions. Because failing to listen takes the same path, `Run` on a port
 it cannot bind logs the hub start and the drain lines before it returns the listen error.
 
-**Shutdown**, in strict order with a 30-second overall cap. `supervise` builds one
+**Shutdown**, in strict order with a 30-second cooperative drain budget. `supervise` builds one
 `context.Context` carrying that cap and derives a child for each stage with an equal share of it,
 15 seconds each for two stages, so a stage that overruns cannot borrow the other's budget:
 
@@ -257,8 +257,9 @@ it cannot bind logs the hub start and the drain lines before it returns the list
 The order is pinned by `TestServeStopsAcceptingBeforeItStopsTheHub`, which holds a request in
 flight across a cancellation and requires the hub to be running while the HTTP stage waits for it.
 The stage errors are joined rather than short-circuited, so a hub that overran is still reported
-when the HTTP stage failed too. On cancellation `supervise` then waits for the serving function to
-return: when cancellation comes before it has started serving, `http.Server.Shutdown` has no
+when the HTTP stage failed too. The deadlines bound cooperative waits. Synchronous logging and the
+final receive from the serving goroutine can outlast the budget. A supervisor must supply a
+hard stop. On cancellation `supervise` waits for the serving function to return: when cancellation comes before it has started serving, `http.Server.Shutdown` has no
 listener to close, and the listener would otherwise be closed only after `Serve` had returned. If
 the serving function reports that the listener had already failed on its own, that failure is
 returned rather than hidden by the cancellation.

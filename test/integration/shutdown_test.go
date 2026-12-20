@@ -181,8 +181,8 @@ func verifyClientsDisconnected(t *testing.T, clients []*websocket.Conn, expected
 	}
 }
 
-// TestShutdownWithActiveMessages verifies that messages in flight are delivered
-// before shutdown tears the service down.
+// TestShutdownWithActiveMessages checks delivery before cancellation. The final
+// burst may be lost, but its unread data must not prevent shutdown.
 func TestShutdownWithActiveMessages(t *testing.T) {
 	t.Parallel()
 
@@ -202,6 +202,11 @@ func TestShutdownWithActiveMessages(t *testing.T) {
 		t.Errorf("Expected %d messages before shutdown, got %d", messageCount, received)
 	}
 
+	for range messageCount {
+		if err := sendMessage(sender, "pending"); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if err := svc.shutdown(t); err != nil {
 		t.Errorf("Service run returned an error: %v", err)
 	}

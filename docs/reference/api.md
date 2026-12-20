@@ -29,8 +29,8 @@ Response bodies for the error cases:
 The `403` body is produced by the gorilla/websocket upgrader, which calls `http.Error` with the
 standard status text and also sets a `Sec-Websocket-Version: 13` response header.
 
-Connections are also refused while the server is shutting down: the socket is accepted and then
-closed immediately.
+The upgrade precedes registration. A 101 confirms the transport upgrade only. A connection
+can miss a concurrent publication or close during registration if shutdown is underway.
 
 ### `GET /` — health check
 
@@ -60,33 +60,66 @@ production.
 
 ## Message protocol
 
-Both directions carry UTF-8 JSON text frames with a single field:
+Send one UTF-8 JSON object per WebSocket text message. Use this canonical form.
 
 ```json
 { "content": "Your message text here" }
 ```
 
-| Field     | Type   | Required | Description                           |
-| --------- | ------ | -------- | ------------------------------------- |
-| `content` | string | yes      | Message body relayed to other clients |
+The output always contains a string field named `content`. The current decoder also accepts
+these inputs for compatibility. Senders should stick to the canonical form.
+
+| Input | Result |
+| --- | --- |
+| Missing field, `null` object or a lone `null` field | Empty string |
+| Mixed-case spelling of `content` | Matches case-insensitively |
+| Repeated string fields | Last string wins. A subsequent null leaves it unchanged |
+| Extra fields | Discarded |
+| Wrong non-null type for `content`, malformed JSON or multiple objects | Discarded without closing the connection |
+| Binary message containing JSON | Decoded with the same JSON decoder |
+| Invalid UTF-8 in a text message | Connection closed, close code 1007 attempted before rate limiting |
+
+The read limit applies first. An in-budget JSON parse failure still spends a rate-limit token.
 
 There is no envelope, no message type, no sender identity, and no acknowledgement. The server never
 sends application-level errors — failures are visible only as a dropped message or a closed socket.
 
 ### Delivery semantics
 
-1. A client sends a JSON frame.
+1. A client sends a JSON message.
 2. The server **normalizes it** to exactly `{"content":...}` before broadcasting. Unknown fields are
    discarded; a payload with no `content` field is relayed as `{"content":""}`. Characters that
    `encoding/json` escapes stay escaped on the way out, so the characters `<`, `>`, and `&` arrive
    as the six-character sequences `\u003c`, `\u003e`, and `\u0026`. That is JSON
    transport encoding, not sanitization: a client rendering the text must still escape on output.
-3. The message is fanned out to every other connected client. **The sender does not receive its own
+3. The hub attempts delivery to every other registered client with queue space. **The sender does not receive its own
    message.**
 4. Nothing is persisted. A client that connects later sees no history.
 
-When several messages are queued for one client, the write pump packs them into a single frame
-separated by newlines (`\n`), so a receiver may need to split on newlines before parsing JSON.
+### Receiving batches
+
+Read a complete WebSocket text message, split on literal LF bytes and decode each record.
+A newline in the content is escaped inside the JSON string. For example, a single batch
+can contain these two records, with no final LF.
+
+```text
+{"content":"one\ntwo"}
+{"content":"three"}
+```
+
+`MAX_MESSAGE_SIZE` limits **inbound** messages. With the default 512 bytes, 498 literal
+`<` characters expand to 2,988 bytes plus 14 bytes of JSON. The writer can combine the
+first record with 256 queued records and 256 separators. Allow **771,770 bytes** per
+received message (257 × 3,002 + 256). For a configured input limit M, a conservative
+receive budget is `257 × (6 × M + 14) + 256` bytes. A WebSocket message can span frames.
+
+### Disconnects and restarts
+
+Eviction removes a client from fan-out and cuts off its publications at the hub. Its writer
+may still drain buffered records before the socket closes. During shutdown, publications
+can race with the stop signal. Queued records can be lost. Peers may observe abnormal
+closure (1006) even on a clean process exit. Reconnect with backoff and jitter. Blind
+retries can duplicate messages.
 
 ### Limits and failure modes
 
@@ -98,7 +131,7 @@ separated by newlines (`\n`), so a receiver may need to split on newlines before
 | Send queue full (256 messages)                                            | Client removed from hub                   | Connection closed                                        |
 | No pong within 60s of the last read deadline reset                        | Read pump exits                           | Connection closed                                        |
 
-The size limit applies to the raw frame, so JSON punctuation counts: `{"content":""}` is 14 bytes of
+The size limit applies to the complete inbound WebSocket message, so JSON punctuation counts: `{"content":""}` is 14 bytes of
 overhead, leaving roughly 498 bytes of text under the default limit.
 
 Rate limiting is a token bucket per connection. The bucket holds `RATE_LIMIT_BURST` tokens and

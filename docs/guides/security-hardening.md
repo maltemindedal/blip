@@ -94,9 +94,9 @@ client is unregistered.
 
 JSON framing counts toward the limit: `{"content":""}` costs 14 bytes, leaving roughly 498 bytes of
 text at the default. Raise it when clients send longer messages. The limit applies to the inbound
-frame, but the server re-encodes each message before relaying it and escaping can make it up to six
+WebSocket message, but the server re-encodes each message before relaying it and escaping can make it up to six
 times longer (`<` becomes the six bytes `\u003c`): a relayed message can reach
-`6 × MAX_MESSAGE_SIZE − 70` bytes, 3002 at the default. Each connection can also queue 256
+`6 × MAX_MESSAGE_SIZE − 70` bytes, 3,002 at the default. A [batch](../reference/api.md#receiving-batches) can reach 771,770 bytes. Each connection can also queue 256
 outbound messages, so `6 × MAX_MESSAGE_SIZE × 256 × connections` is a loose ceiling on buffered
 payload memory; queued payloads are shared between recipients, so real usage is usually far lower.
 

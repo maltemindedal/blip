@@ -22,7 +22,7 @@ ws.addEventListener("open", () => {
 });
 
 ws.addEventListener("message", (event) => {
-  // Queued messages arrive newline-separated in one frame.
+  // Queued messages arrive newline-separated in one WebSocket message.
   for (const line of event.data.split("\n")) {
     if (line) console.log("received:", JSON.parse(line).content);
   }
@@ -64,6 +64,8 @@ library answers automatically. Heartbeat messages would consume rate-limit token
 package main
 
 import (
+	"bytes"
+	"encoding/json"
 	"log"
 	"net/http"
 
@@ -89,15 +91,25 @@ func main() {
 	}
 
 	for {
-		var received Message
-		if err := conn.ReadJSON(&received); err != nil {
+		_, batch, err := conn.ReadMessage()
+		if err != nil {
 			log.Printf("read: %v", err)
 			return
 		}
-		log.Printf("received: %s", received.Content)
+		for line := range bytes.SplitSeq(batch, []byte("\n")) {
+			var received Message
+			if err := json.Unmarshal(line, &received); err != nil {
+				log.Printf("decode: %v", err)
+				return
+			}
+			log.Printf("received: %s", received.Content)
+		}
 	}
 }
 ```
+
+Read the complete batch before decoding. A single call to `ReadJSON` decodes only one value,
+and the next call advances to another WebSocket message.
 
 Omitting the `Origin` header fails the handshake with
 `websocket: bad handshake` and a `403` from the server.
@@ -146,8 +158,9 @@ Type `{"content":"hi"}` and press Enter to send. Install with `brew install webs
 - Dial `wss://` rather than `ws://` — browsers block plain `ws://` from HTTPS pages. See
   [Deploying to production](deploying-to-production.md).
 - Add your real front-end origin to `ALLOWED_ORIGINS`, including `www` and any subdomains.
-- Keep payloads under `MAX_MESSAGE_SIZE` (512 bytes by default) — an oversized frame closes the
+- Keep payloads under `MAX_MESSAGE_SIZE` (512 bytes by default) — an oversized message closes the
   connection with no error message.
+- Allow up to 771,770 bytes per [received batch](../reference/api.md#receiving-batches) at the defaults.
 - Throttle to the configured rate limit. Exceeding it drops messages without any signal.
 
 ## Related
