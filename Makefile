@@ -344,9 +344,15 @@ build-all: build-linux build-linux-arm64 build-darwin build-darwin-arm64 build-w
 
 ## build-current: Build for current platform
 build-current:
+ifeq ($(OS),Windows_NT)
+	Write-Host "Building for current platform..."
+	$$env:CGO_ENABLED='0'; go build $(LDFLAGS) -o $(BUILD_DIR)/$(BINARY) $(MAIN_PATH)
+	Write-Host "Binary built for current platform: $(BUILD_DIR)/$(BINARY)"
+else
 	@echo Building for current platform...
 	@CGO_ENABLED=0 go build $(LDFLAGS) -o $(BUILD_DIR)/$(BINARY_NAME)$(shell go env GOEXE) $(MAIN_PATH)
 	@echo Binary built for current platform: $(BUILD_DIR)/$(BINARY_NAME)$(shell go env GOEXE)
+endif
 
 # Create release build
 ## release: Create optimized release build for all platforms

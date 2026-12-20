@@ -132,6 +132,25 @@ func TestMakefilePreservesGoCaches(t *testing.T) {
 	}
 }
 
+// TestBuildCurrentOnWindows inspects the PowerShell recipe on any host.
+func TestBuildCurrentOnWindows(t *testing.T) {
+	t.Parallel()
+	if _, err := exec.LookPath("make"); err != nil {
+		t.Skip("make is not on PATH")
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "make", "-n", "OS=Windows_NT",
+		"VERSION=dev", "COMMIT=unknown", "BUILD_TIME=test", "build-current")
+	cmd.Dir = repoRoot(t)
+	cmd.Env = append(cmd.Environ(), "MAKEFLAGS=", "GNUMAKEFLAGS=", "MFLAGS=")
+	out, err := cmd.CombinedOutput()
+	if err != nil || !strings.Contains(string(out), "$env:CGO_ENABLED='0'; go build ") ||
+		!strings.Contains(string(out), "-o ./bin/blip.exe ./cmd/server") {
+		t.Errorf("Makefile: build-current needs a PowerShell build of blip.exe (%v):\n%s", err, out)
+	}
+}
+
 // TestReleaseChecksumFallback hides sha256sum and verifies the manifest even
 // when a previous checksums.txt is already in the output directory.
 func TestReleaseChecksumFallback(t *testing.T) {

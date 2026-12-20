@@ -13,7 +13,7 @@ Use a POSIX environment for release and license recipes. GNU Make is required on
 | --------------------- | ------------------------------------------------------------------------ |
 | `build`               | `fmt` + `vet`, then build to `bin/blip` (`bin/blip.exe` on Windows)   |
 | `build-raw`           | Same build without the `fmt`/`vet` prerequisites                         |
-| `build-current`       | Build for the host platform with `CGO_ENABLED=0`                         |
+| `build-current`       | Build for the host with `CGO_ENABLED=0` using PowerShell on Windows (`bin/blip.exe`) or the POSIX shell elsewhere |
 | `build-linux`         | Cross-compile → `bin/linux/blip-amd64`                                  |
 | `build-linux-arm64`   | Cross-compile → `bin/linux/blip-arm64`                                  |
 | `build-darwin`        | Cross-compile → `bin/MacOS/blip-amd64`                                  |
