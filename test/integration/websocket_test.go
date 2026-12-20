@@ -572,3 +572,19 @@ func waitForSpecificMessage(t *testing.T, receiver *websocket.Conn, expectedCont
 
 	t.Fatalf("Expected '%s' message after tokens refilled", expectedContent)
 }
+
+func TestInvalidTextClosesBeforeBroadcast(t *testing.T) {
+	t.Parallel()
+	svc, hub := newTestServer(t)
+	sender, receiver := dialPair(t, hub, svc.wsURL(), svc.URL())
+	if err := sender.WriteMessage(websocket.TextMessage, []byte("{\"content\":\"\xff\"}")); err != nil {
+		t.Fatal(err)
+	}
+	if err := sender.SetReadDeadline(time.Now().Add(2 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := sender.ReadMessage(); !websocket.IsCloseError(err, websocket.CloseInvalidFramePayloadData) {
+		t.Fatalf("want 1007, got %v", err)
+	}
+	expectNoMessage(t, receiver, 200*time.Millisecond)
+}
