@@ -31,11 +31,11 @@
       "showLog": true
     },
     {
-      "name": "Debug Tests (All)",
+      "name": "Debug Integration Tests",
       "type": "go",
       "request": "launch",
       "mode": "test",
-      "program": "${workspaceFolder}/test",
+      "program": "${workspaceFolder}/test/integration",
       "showLog": true
     },
     {

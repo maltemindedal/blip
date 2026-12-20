@@ -1,5 +1,11 @@
 # VS Code Configuration Notes
 
+## Debugging tests
+
+Choose **Debug Integration Tests** to run the Go package in `test/integration`.
+**Debug Tests (Current File)** launches the package containing the active file.
+Use `go test -race ./...` in the terminal for the full suite.
+
 ## YAML Schema Validation Issue
 
 ### Problem
