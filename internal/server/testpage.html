@@ -84,20 +84,23 @@
             messagesDiv.scrollTop = messagesDiv.scrollHeight;
         }
 
-        function updateStatus(connected) {
-            statusDiv.textContent = connected ? 'Connected' : 'Disconnected';
+        function updateStatus(status) {
+            const connected = ws?.readyState === WebSocket.OPEN;
+            statusDiv.textContent = status;
             statusDiv.className = 'status ' + (connected ? 'connected' : 'disconnected');
             messageInput.disabled = !connected;
             sendButton.disabled = !connected;
+            connectButton.disabled = ws !== null && !connected;
             connectButton.textContent = connected ? 'Disconnect' : 'Connect';
         }
 
         function connect() {
             ws = new WebSocket(endpoint());
+            updateStatus('Connecting');
 
             ws.onopen = () => {
                 addMessage('Connected to Blip server');
-                updateStatus(true);
+                updateStatus('Connected');
             };
 
             ws.onmessage = (event) => {
@@ -112,8 +115,8 @@
 
             ws.onclose = () => {
                 addMessage('Connection closed');
-                updateStatus(false);
                 ws = null;
+                updateStatus('Disconnected');
             };
 
             ws.onerror = () => addMessage('Connection error');
@@ -130,10 +133,11 @@
         }
 
         connectButton.addEventListener('click', () => {
-            if (ws && ws.readyState === WebSocket.OPEN) {
-                ws.close();
-            } else {
+            if (!ws) {
                 connect();
+            } else if (ws.readyState === WebSocket.OPEN) {
+                ws.close();
+                updateStatus('Disconnecting');
             }
         });
 
