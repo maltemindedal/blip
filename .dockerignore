@@ -1,43 +1,10 @@
-# Git files
-.git
-.gitignore
-.gitattributes
-
-# Documentation
-*.md
-docs/
-
-# Test files
-test/
-*_test.go
-coverage.out
-
-# Environment files
-.env
-.env.local
-.env.*.local
-
-# Build artifacts
-bin/
-tmp/
-*.exe
-*.dll
-*.so
-*.dylib
-
-# IDE and editor files
-.vscode/
-.idea/
-*.swp
-*.swo
-*~
-.DS_Store
-
-# CI/CD
-.github/
-
-# Makefile (optional - uncomment if you want to exclude it)
-# Makefile
-
-# License (optional - uncomment if you want to exclude it)
-# LICENSE
+# Only server build inputs and distribution notices enter the builder.
+**
+!go.mod
+!go.sum
+!LICENSE
+!cmd/server/*.go
+!internal/server/*.go
+!internal/server/testpage.html
+!scripts/notices.sh
+**/*_test.go

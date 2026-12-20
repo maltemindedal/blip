@@ -50,20 +50,20 @@ GOOS=linux GOARCH=arm GOARM=7 go build -o bin/blip-linux-armv7 ./cmd/server
 make release
 ```
 
-This runs `clean fmt vet lint test` first — a lint or test failure aborts the release — then builds
+Run release recipes from a POSIX shell. This runs `clean fmt vet lint test license-check` first — a lint or test failure aborts the release — then builds
 all six platforms with:
 
 - `CGO_ENABLED=0` — static binary, runs on any distro and in `scratch`/`alpine` images
-- `-trimpath` — no local filesystem paths in the binary, reproducible across machines
+- `-trimpath` — removes local build paths. Compare hashes of two clean builds with identical inputs before claiming reproducibility
 - `-ldflags="-s -w"` — symbol table and DWARF data stripped, roughly 30% smaller
 
-It then writes `checksums.txt` (SHA256) into each platform directory:
+It copies `licenses.txt` into each platform directory, then writes `checksums.txt` (SHA256) into each platform directory:
 
 ```
 bin/
-├── linux/    blip-amd64, blip-arm64, checksums.txt
-├── MacOS/    blip-amd64, blip-arm64, checksums.txt
-└── windows/  blip-amd64.exe, blip-arm64.exe, checksums.txt
+├── linux/    blip-amd64, blip-arm64, licenses.txt, checksums.txt
+├── MacOS/    blip-amd64, blip-arm64, licenses.txt, checksums.txt
+└── windows/  blip-amd64.exe, blip-arm64.exe, licenses.txt, checksums.txt
 ```
 
 Verify with `sha256sum -c checksums.txt` (`shasum -a 256 -c` on macOS).
@@ -80,12 +80,26 @@ declares and logs in its first record at startup:
 level=INFO msg="starting Blip server" version=v1.2.0 commit=48ab334 build_time=2026-07-23T13:51:57Z
 ```
 
-The `Dockerfile` stamps `main.Version` only, from its `VERSION` build argument
-(`docker build --build-arg VERSION=v1.2.0 .`).
+The Dockerfile takes `VERSION`, `COMMIT` and `BUILD_TIME` as build arguments.
+`make docker-build` supplies all three. Plain Docker builds default to dev and unknown values.
+Check the startup record and image revision label against the approved commit.
 
-On non-Windows hosts the values come from `git describe --tags --always --dirty` and
-`git rev-parse --short HEAD`; on Windows the Makefile defaults them to `dev`/`unknown` and stamps
+On non-Windows hosts the values come from `git describe --tags --always --dirty`, `git rev-parse --short HEAD`
+and the commit timestamp (`git show -s --format=%cI HEAD`). Supply explicit stamps for archives.
+On Windows the Makefile defaults them to `dev`/`unknown` and stamps
 only the build time.
+
+## Release checks
+
+Build from a clean checkout. Record the full commit, toolchain, module versions and base image
+digests. Keep the binary notices beside the checksums. `make license-check` reads the licenses
+of Blip, the Go toolchain and modules used by the server on the build host. Review all shipped
+targets and the container package inventory separately. Missing or empty license files fail the
+command. This inventory still needs license review before redistribution.
+
+Retain the previous verified image or binary and configuration. Rehearse a stop, replacement,
+reconnect and rollback with synthetic traffic. A checksum detects changes only when its source is
+trusted. Sign the manifest through the distributor's trusted release process before public delivery.
 
 ## Container images
 

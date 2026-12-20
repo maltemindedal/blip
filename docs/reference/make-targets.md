@@ -3,8 +3,8 @@
 Every target defined in the [`Makefile`](../../Makefile). Run `make help` for the same list generated
 from the file itself.
 
-The Makefile switches `SHELL` to `pwsh.exe` on Windows, so the build, clean, and cross-compile
-targets work identically on Windows, macOS, and Linux. GNU Make is required on Windows
+The Makefile switches `SHELL` to `pwsh.exe` on Windows, and has platform-specific build recipes.
+Use a POSIX environment for release and license recipes. GNU Make is required on Windows
 (`choco install make`).
 
 ## Build
@@ -21,7 +21,7 @@ targets work identically on Windows, macOS, and Linux. GNU Make is required on W
 | `build-windows`       | Cross-compile → `bin/windows/blip-amd64.exe`                            |
 | `build-windows-arm64` | Cross-compile → `bin/windows/blip-arm64.exe`                            |
 | `build-all`           | All six cross-compile targets                                            |
-| `release`             | `clean fmt vet lint test`, then trimmed, stripped static builds plus SHA256 checksums |
+| `release`             | `clean fmt vet lint test license-check`, then trimmed, stripped static builds plus SHA256 checksums |
 | `list-platforms`      | `go tool dist list`                                                       |
 | `clean`               | Delete only the build directory (`./bin` by default)                      |
 
@@ -41,7 +41,7 @@ preserve Go's shared build, test, and module caches. The three aggregate targets
 | `run`        | `build`, then run the binary in the foreground            |
 | `dev`        | Run under [air](https://github.com/air-verse/air) with rebuild-on-save (config: `.air.toml`) |
 | `docker-build` | `docker build -t blip:$(VERSION)` and tag `:latest`   |
-| `docker-run` | `docker-build`, then run with `-p 8080:8080`              |
+| `docker-run` | `docker-build`, then run with `-p 127.0.0.1:8080:8080`              |
 
 ## Test
 
@@ -67,7 +67,7 @@ preserve Go's shared build, test, and module caches. The three aggregate targets
 | `security-scan` | `govulncheck ./...` then `gosec ./...`                           |
 | `deps-check`    | `go list -u -m all` then `govulncheck ./...`                     |
 | `deps-update`   | `go get -u ./...` and `go mod tidy`                              |
-| `license-check` | `go-licenses report` → `licenses.txt`                            |
+| `license-check` | Generate `licenses.txt` from local server module and toolchain licenses                            |
 | `deps-graph`    | `go mod graph` piped to Graphviz `dot` → `deps-graph.png`         |
 | `all`           | `clean fmt vet lint test build`                                  |
 | `ci-local`      | `clean fmt vet lint test-coverage security-scan deps-check build` |
@@ -77,8 +77,7 @@ each at a pinned version (golangci-lint and govulncheck at the versions CI uses)
 
 `docs` starts a local `godoc` server on <http://localhost:6060>.
 
-> **Note:** `license-check` renders with a `licenses.tpl` template that is not in the repository, and
-> `deps-graph` needs Graphviz on `PATH`. Both are best-effort helpers.
+`deps-graph` needs Graphviz on `PATH`.
 
 ## Related
 
