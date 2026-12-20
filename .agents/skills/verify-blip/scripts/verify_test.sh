@@ -63,6 +63,28 @@ if python3 "$summary" test "$tmp/testless" < "$tmp/events" > "$tmp/report" ||
   exit 1
 fi
 
+# A stale PID can now belong to another process. Use only our own fixture.
+dir="$tmp/stale"
+mkdir -p "$dir/work"
+touch "$dir/work/keep"
+sleep 60 &
+other=$!
+echo "$other" > "$dir/server.pid"
+rc=0
+BLIP_VERIFY_ARTIFACTS="$dir" "$verify" cleanup > "$tmp/cleanup.log" || rc=$?
+alive=0
+if kill -0 "$other" 2>/dev/null; then
+  alive=1
+  kill "$other"
+fi
+wait "$other" 2>/dev/null || true
+if [ "$rc" != 1 ] || [ "$alive" != 1 ] || [ ! -f "$dir/work/keep" ] ||
+   ! grep -q 'FAIL cannot verify server PID' "$tmp/cleanup.log"; then
+  cat "$tmp/cleanup.log" >&2
+  echo 'Expected cleanup to preserve an unrelated process and the work directory' >&2
+  exit 1
+fi
+
 for state in missing mismatched; do
   dir="$tmp/$state"
   if STATE="$state" BLIP_VERIFY_ARTIFACTS="$dir" "$verify" shutdown > "$tmp/shutdown.log" ||

@@ -47,4 +47,4 @@ Each invocation prints its private directory under `/tmp/blip-verify/`. Set `BLI
 
 ## Cleanup
 
-`verify.sh cleanup` stops only the PID in this run's `server.pid`, never anything by name. It removes the work dir (the binary) and keeps the evidence. Forced termination fails verification. A separate `stop` invocation cannot collect another shell’s child status.
+`verify.sh cleanup` stops only the PID in this run's `server.pid`, never anything by name. It removes the work dir (the binary) and keeps the evidence. Forced termination fails verification. A separate `stop` or `cleanup` checks the saved PID against this run's full binary path with `ps` before signalling. If that check fails, it leaves the work directory in place. Process inspection and signalling are separate operations, so use a fresh, private run directory. Only the launching shell can collect its child's exit status.
