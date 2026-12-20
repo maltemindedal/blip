@@ -36,8 +36,9 @@ preserve Go's shared build, test, and module caches. The three aggregate targets
 
 Use a dedicated output directory. Cleanup recursively removes the literal path in
 `BUILD_DIR` (default `./bin`). Make rejects an empty override because it could send
-builds to the filesystem root. Use simple directory names without spaces or shell
-metacharacters for builds, as other recipes still interpolate paths directly.
+builds to the filesystem root. Quote the whole assignment when the path contains
+spaces or brackets, as in `make 'BUILD_DIR=./release files/[1]' build-all`.
+The build and run recipes read the path from the environment in both shells.
 
 ## Run
 
