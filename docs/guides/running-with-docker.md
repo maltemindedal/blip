@@ -63,7 +63,7 @@ To change the published port, remap it on the host with `-p 127.0.0.1:9090:8080`
 
 ## What the image contains
 
-**Build stage** — `golang:1.26.12-alpine`, compiles with `CGO_ENABLED=0 -trimpath -ldflags="-s -w"`
+**Build stage** — `golang:1.27.5-alpine`, compiles with `CGO_ENABLED=0 -trimpath -ldflags="-s -w"`
 for a static, stripped binary. `GOOS` and `GOARCH` come from buildx's `TARGETOS`/`TARGETARCH`
 arguments for the target platform. The compiler runs on the builder's platform. BuildKit keeps
 Go's build cache on the builder, scoped to Blip and the target OS and architecture, so a source
