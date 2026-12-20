@@ -119,6 +119,7 @@ issues. CI must be green and a maintainer must approve before merge.
 | Job          | What it does                                                                  |
 | ------------ | ----------------------------------------------------------------------------- |
 | `test`       | Verifies the module is tidy, builds, runs shuffled race tests with coverage, exercises live WebSockets, examples and notices, uploads to Codecov |
+| `windows`    | Builds the server and runs its internal tests on Windows, including Winsock error classification |
 | `bench`      | Runs every benchmark once as a compile-and-run smoke test                      |
 | `lint`       | golangci-lint v2.13.2 against `.golangci.yml`                                  |
 | `vulncheck`  | `govulncheck ./...`                                                            |

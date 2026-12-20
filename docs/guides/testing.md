@@ -300,7 +300,13 @@ The harness runs the mutant without `-race`, so a bug only the race detector rev
 
 The `test` job runs `go test -json -race -shuffle=on -coverprofile=coverage.out -covermode=atomic ./...`
 on Ubuntu with the toolchain from `go.mod`. `-shuffle=on` randomizes test order, so a suite that
-depends on ordering fails in CI even when it passes locally. A separate `bench` job runs every
+depends on ordering fails in CI even when it passes locally.
+
+The `windows` job builds `./cmd/server` and runs `go test -json -count=1 -shuffle=on ./internal/server`
+on Windows. `TestWindowsSocketDisconnect` uses wrapped Winsock errors and `TestAbruptDisconnect`
+uses a loopback TCP socket on the host. Cross-compiling the tests only checks that they build.
+
+A separate `bench` job runs every
 benchmark once (`-benchtime=10x`) to keep them compiling. See
 [Contributing](../../CONTRIBUTING.md#continuous-integration).
 

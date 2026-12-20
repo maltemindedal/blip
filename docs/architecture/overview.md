@@ -43,7 +43,7 @@ internal/server/
   origin.go                 Origin normalization and allow-list checks
   rate_limiter.go           Per-connection token bucket
   types.go                  Message payloads exchanged over the wire
-  close_errors.go           Tells ordinary connection teardown from a real fault
+  close_errors*.go          Classify disconnects using wrapped errors and OS socket codes
   message_json.go           The wire-format encoder, kept identical to encoding/json
 test/                       Integration suite and its helpers; unit tests sit beside the code
                             as *_internal_test.go (see guides/testing.md)
@@ -126,6 +126,10 @@ concurrent writer are allowed per connection. How many pumps that takes is the c
 the hub's: the hub starts one goroutine per registered client, running `serve`, which runs the read
 pump on that goroutine, the write pump on a second, and returns only once both have exited. The hub's
 `WaitGroup` therefore has one entry per connection rather than two, and still covers both pumps.
+
+The read pump treats ordinary socket resets and broken pipes as disconnects. It classifies
+WebSocket closes by code. A peer's reason text cannot turn an unexpected close into an
+ordinary disconnect. This affects logging only. Every terminal read error stops the pump.
 
 **Rate limiter** (`rate_limiter.go`) — a token bucket per connection, embedded in the `wsClient` by
 value. Tokens refill continuously from elapsed time rather than on a timer, so there is no background

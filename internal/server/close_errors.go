@@ -6,7 +6,6 @@ import (
 	"errors"
 	"io"
 	"net"
-	"strings"
 
 	"github.com/gorilla/websocket"
 )
@@ -25,9 +24,7 @@ func isExpectedCloseError(err error) bool {
 		return true
 	}
 
-	// Broken pipes and connection resets surface as platform-specific syscall
-	// errors that are not worth enumerating per GOOS.
-	msg := err.Error()
-	return strings.Contains(msg, "broken pipe") ||
-		strings.Contains(msg, "connection reset by peer")
+	// A WebSocket close reason can contain arbitrary peer-supplied text.
+	// Classify the underlying socket error independently of that text.
+	return isSocketDisconnect(err)
 }
