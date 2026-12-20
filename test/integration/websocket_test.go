@@ -71,7 +71,7 @@ func testSuccessfulWebSocketConnection(t *testing.T, wsURL, serverURL string) {
 func testInvalidHTTPMethod(t *testing.T, serverURL string) {
 	t.Helper()
 
-	resp, err := http.Post(serverURL+"/ws", "text/plain", strings.NewReader("test"))
+	resp, err := probeClient(shutdownBudget).Post(serverURL+"/ws", "text/plain", strings.NewReader("test"))
 	if err != nil {
 		t.Fatalf("Failed to make POST request: %v", err)
 	}
@@ -86,7 +86,7 @@ func testInvalidHTTPMethod(t *testing.T, serverURL string) {
 func testGETWithoutWebSocketHeaders(t *testing.T, serverURL string) {
 	t.Helper()
 
-	resp, err := http.Get(serverURL + "/ws")
+	resp, err := probeClient(shutdownBudget).Get(serverURL + "/ws")
 	if err != nil {
 		t.Fatalf("Failed to make GET request: %v", err)
 	}
