@@ -9,6 +9,7 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"math"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -297,6 +298,57 @@ func TestRateLimiterRestoresBurstAfterOneInterval(t *testing.T) {
 
 	if n := allowedAt(&rl, rateLimiterEpoch.Add(interval), capacity+1); n != capacity {
 		t.Fatalf("one interval restored %d messages, want %d", n, capacity)
+	}
+}
+
+// TestRateLimiterExactBoundaries pins the first eligible nanosecond, even
+// when earlier attempts split the refill into many small increments.
+func TestRateLimiterExactBoundaries(t *testing.T) {
+	t.Parallel()
+
+	t.Run("full burst", func(t *testing.T) {
+		const burst = 15
+		rl := newRateLimiterAt(burst, time.Second, rateLimiterEpoch)
+		drainRateLimiter(t, burst, attemptAt(&rl, rateLimiterEpoch))
+		drainRateLimiter(t, burst, attemptAt(&rl, rateLimiterEpoch.Add(time.Second)))
+	})
+	t.Run("split refill", func(t *testing.T) {
+		rl := newRateLimiterAt(5, time.Second, rateLimiterEpoch)
+		drainRateLimiter(t, 5, attemptAt(&rl, rateLimiterEpoch))
+		for i := 1; i <= 10; i++ {
+			now := rateLimiterEpoch.Add(time.Duration(i) * 20 * time.Millisecond)
+			if got := rl.allowAt(now); got != (i == 10) {
+				t.Fatalf("after %d increments allowed = %v, want the tenth only", i, got)
+			}
+		}
+	})
+	t.Run("long interval", func(t *testing.T) {
+		const interval = 365 * 24 * time.Hour
+		rl := newRateLimiterAt(1, interval, rateLimiterEpoch)
+		drainRateLimiter(t, 1, attemptAt(&rl, rateLimiterEpoch))
+		if rl.allowAt(rateLimiterEpoch.Add(interval - time.Nanosecond)) {
+			t.Fatal("granted a token one nanosecond early")
+		}
+		if !rl.allowAt(rateLimiterEpoch.Add(interval)) {
+			t.Fatal("denied a token at the interval boundary")
+		}
+	})
+	t.Run("wide product", func(t *testing.T) {
+		const interval = time.Duration(math.MaxInt64)
+		rl := newRateLimiterAt(3, interval, rateLimiterEpoch)
+		drainRateLimiter(t, 3, attemptAt(&rl, rateLimiterEpoch))
+		drainRateLimiter(t, 2, attemptAt(&rl, rateLimiterEpoch.Add(interval-time.Nanosecond)))
+		drainRateLimiter(t, 1, attemptAt(&rl, rateLimiterEpoch.Add(interval)))
+	})
+}
+
+// TestRateLimiterLargeBurst checks a single spend without draining a
+// platform-sized bucket. Small bursts cannot expose lost integer precision.
+func TestRateLimiterLargeBurst(t *testing.T) {
+	t.Parallel()
+	rl := newRateLimiterAt(math.MaxInt, time.Second, rateLimiterEpoch)
+	if !rl.allowAt(rateLimiterEpoch) || rl.tokens != math.MaxInt-1 {
+		t.Fatal("one message must spend exactly one token at the maximum burst")
 	}
 }
 

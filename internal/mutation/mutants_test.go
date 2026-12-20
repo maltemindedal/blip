@@ -114,6 +114,16 @@ var mutants = []mutant{
 		Kills: []string{"TestClockSeamIsTestOnly"},
 	},
 	{
+		Name:   "discard fractional credit after every refill",
+		Origin: "a split refill must reach the same token boundary as one elapsed step",
+		Edits: []edit{{
+			File: "internal/server/rate_limiter.go",
+			Old:  "\trl.remainder = remainder\n",
+			New:  "\t_ = remainder\n",
+		}},
+		Kills: []string{"TestRateLimiterExactBoundaries"},
+	},
+	{
 		Name:   "allowAt never advances its baseline",
 		Origin: "c36deb0 mutation-checked the limiter baseline; this test pins the refill",
 		Edits: []edit{{

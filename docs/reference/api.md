@@ -138,7 +138,9 @@ overhead, leaving roughly 498 bytes of text under the default limit.
 
 Rate limiting is a token bucket per connection. The bucket holds `RATE_LIMIT_BURST` tokens and
 refills continuously at `burst / interval` tokens per second, so the defaults allow a 5-message
-burst and 5 messages per second sustained. Exceeding it **drops messages, it does not disconnect**.
+burst and 5 messages per second sustained. From empty, the default bucket earns its
+first token at 200 ms, even if earlier attempts were refused. A full interval without
+spending restores the whole burst. Excess messages are dropped and the connection stays open.
 
 ### Keepalive
 
