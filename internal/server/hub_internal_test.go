@@ -627,3 +627,26 @@ func TestHubShutdownReturnsPromptlyWhenIdle(t *testing.T) {
 		t.Errorf("Expected an idle hub to shut down within its budget, got: %v", err)
 	}
 }
+
+// TestHubIgnoresEvictedSender pins the publication cutoff while a slow client's
+// writer can still be draining its closed inbox.
+func TestHubIgnoresEvictedSender(t *testing.T) {
+	t.Parallel()
+	h := startTestHub(t, nil)
+	fast := registerFake(t, h, "fast", 2)
+	slow := registerFake(t, h, "slow", 1)
+	for _, sender := range []clientConn{fast, fast, slow} {
+		if !h.publish(broadcastMessage{Sender: sender, Payload: []byte(sender.remoteAddr())}) {
+			t.Fatal("hub stopped during publication")
+		}
+	}
+	if count := h.ClientCount(); count != 1 {
+		t.Fatalf("expected one remaining client, got %d", count)
+	}
+	if got, closed := drain(slow); !closed || len(got) != 1 {
+		t.Fatalf("expected a full, closed inbox, got %q closed=%t", got, closed)
+	}
+	if got, closed := drain(fast); closed || len(got) != 0 {
+		t.Fatalf("evicted sender affected remaining client: %q closed=%t", got, closed)
+	}
+}
