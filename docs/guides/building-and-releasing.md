@@ -111,7 +111,7 @@ make docker-build             # tags blip:$(VERSION) and blip:latest
 ```
 
 The multi-stage `Dockerfile` compiles with the same static/stripped flags and copies the binary into
-`alpine:3.24`. Details in [Running with Docker](running-with-docker.md).
+`alpine:3.25`. Details in [Running with Docker](running-with-docker.md).
 
 Multi-architecture images need buildx:
 

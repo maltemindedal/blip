@@ -160,6 +160,15 @@ func TestDistributionInputs(t *testing.T) {
 	// A digest pin can lag behind security updates in the stable repository.
 	// Trivy checks the actual packages in the candidate image.
 	_, runtime, _ := strings.Cut(dockerfile, "FROM alpine:")
+	tag, _, ok := strings.Cut(runtime, "@")
+	if !ok || tag == "" {
+		t.Fatal("Dockerfile: expected a digest-pinned Alpine runtime tag")
+	}
+	for _, guide := range []string{"docs/guides/running-with-docker.md", "docs/guides/building-and-releasing.md"} {
+		if !strings.Contains(readFile(t, guide), "`alpine:"+tag+"`") {
+			t.Errorf("%s: document alpine:%s to match the Dockerfile runtime", guide, tag)
+		}
+	}
 	rootSteps, _, _ := strings.Cut(runtime, "\nUSER ")
 	if !strings.Contains(rootSteps, "\nRUN apk upgrade --no-cache") {
 		t.Error("Dockerfile: upgrade Alpine runtime packages before switching users")

@@ -69,7 +69,7 @@ arguments for the target platform. The compiler runs on the builder's platform. 
 Go's build cache on the builder, scoped to Blip and the target OS and architecture, so a source
 edit can reuse compiled packages. The runtime image receives the binary and binary notices from this stage.
 
-**Runtime stage** — `alpine:3.24` with `tzdata` for named time zones, running as the
+**Runtime stage** — `alpine:3.25` with `tzdata` for named time zones, running as the
 non-root user `blip` (UID 1000). Entry point is `/app/blip`. The image uses Alpine's
 CA bundle and BusyBox. The health check runs BusyBox `wget` in spider mode with proxy
 use disabled. Its interval is 30 seconds and its start period is 5 seconds.
