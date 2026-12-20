@@ -15,8 +15,16 @@ if [ "$1" = test ]; then
   echo '{"Action":"start","Package":"example"}'
   if [ "$result" != empty ]; then
     echo '{"Action":"run","Package":"example","Test":"TestExample"}'
-    printf '{"Action":"%s","Package":"example","Test":"TestExample"}\n' "$result"
+    case "$result" in
+      truncated|unfinished) action=pass ;;
+      *) action=$result ;;
+    esac
+    printf '{"Action":"%s","Package":"example","Test":"TestExample"}\n' "$action"
   fi
+  case "$result" in
+    truncated) exit 0 ;;
+    unfinished) echo '{"Action":"start","Package":"other"}' ;;
+  esac
   echo '{"Action":"pass","Package":"example"}'
   exit 0
 fi
@@ -42,6 +50,8 @@ check_suite() {
 }
 
 check_suite pass pass 0 'RESULT: PASS (test)' 'client-test: 1 passed'
+check_suite truncated pass 1 'RESULT: FAIL' 'client-test: incomplete package results example'
+check_suite pass unfinished 1 'RESULT: FAIL' 'test: incomplete package results other'
 check_suite empty pass 1 'RESULT: FAIL' 'client-test: no tests ran'
 check_suite pass empty 1 'RESULT: FAIL' 'test: no tests ran'
 check_suite skip pass 0 'RESULT: PASS with SKIP' 'SKIP client-test: example.TestExample'

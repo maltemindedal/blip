@@ -11,12 +11,18 @@ testless = set(Path(sys.argv[2]).read_text().splitlines()) if len(sys.argv) > 2 
 passed = skipped = failed = 0
 tested = set()
 empty = set()
+pending = set()
 
 for line in sys.stdin:
     event = json.loads(line)
     action = event["Action"]
     package = event.get("Package")
     test = event.get("Test")
+    # Package streams can interleave. A passing test is not a package result.
+    if action == "start" or test:
+        pending.add(package)
+    elif action in ("pass", "fail", "skip"):
+        pending.discard(package)
     if action == "fail":
         failed += 1
         print(f"  FAIL {suite}: {package}.{test}" if test else f"  FAIL {suite}: {package}")
@@ -30,6 +36,9 @@ for line in sys.stdin:
     elif not test and action == "pass" and package not in tested and package not in testless:
         empty.add(package)
 
+if pending:
+    print(f"  FAIL {suite}: incomplete package results", *sorted(pending))
+    sys.exit(1)
 if not tested or empty:
     print(f"  FAIL {suite}: no tests ran", *sorted(empty))
     sys.exit(1)

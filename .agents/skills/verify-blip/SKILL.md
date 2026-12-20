@@ -23,7 +23,7 @@ Each step prints `PASS`/`FAIL`/`SKIP` lines and ends with `RESULT: PASS`, `RESUL
 
 ## Drive
 
-- `test` runs `go test -json -race -count=1` on the client package and then on `-shuffle=on ./...`. Both suites must run tests. Named skips produce `PASS with SKIP` and include the package and test name. Packages without test files are ignored. Raw JSON events are in `client-test.stdout` and `test.stdout`.
+- `test` runs `go test -json -race -count=1` on the client package and then on `-shuffle=on ./...`. Both suites must run tests. Each package that starts or emits named tests must have a final package result. Named skips produce `PASS with SKIP` and include the package and test name. Packages without test files are ignored. Raw JSON events are in `client-test.stdout` and `test.stdout`.
 - `lint` runs `$(go env GOPATH)/bin/golangci-lint run --timeout=10m --build-tags=deployment ./... ./.agents/skills/verify-blip/wsclient`. It SKIPs without that binary. A preinstalled lint built with an older Go refuses this module (AGENTS.md).
 - `vuln` runs `govulncheck ./...` (CI's govulncheck job) with the govulncheck on PATH or in `$(go env GOPATH)/bin`. It SKIPs without one and needs network for the vulnerability database.
 - `health` requires `GET /` to return 200 and `GET /test` to return `text/html`.
