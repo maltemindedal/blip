@@ -200,55 +200,36 @@ HTTPS page.
 
 ## systemd
 
-`/etc/systemd/system/blip.service`:
+Use the [system service](../../deploy/blip.service) for a Linux host with a local reverse
+proxy. The service runs as `blip` and sends logs to the journal. Keep the executable, parent
+directories and configuration under root ownership. Blip needs no write access to them.
+[ProtectSystem=strict](https://www.freedesktop.org/software/systemd/man/latest/systemd.exec.html#ProtectSystem=)
+also makes the installation read-only inside the service.
 
-```ini
-[Unit]
-Description=Blip WebSocket Server
-Documentation=https://github.com/maltemindedal/blip
-After=network.target
-
-[Service]
-Type=simple
-User=blip
-Group=blip
-WorkingDirectory=/opt/blip
-ExecStart=/opt/blip/bin/blip
-Restart=always
-RestartSec=10
-
-Environment=SERVER_PORT=127.0.0.1:8080
-Environment=ALLOWED_ORIGINS=https://chat.example.com
-# or: EnvironmentFile=/etc/blip/blip.env
-
-# Shutdown drains HTTP then the hub, up to 30s total
-TimeoutStopSec=45
-
-NoNewPrivileges=true
-PrivateTmp=true
-ProtectSystem=strict
-ProtectHome=true
-ReadWritePaths=/opt/blip
-LimitNOFILE=65536
-
-StandardOutput=journal
-StandardError=journal
-SyslogIdentifier=blip
-
-[Install]
-WantedBy=multi-user.target
-```
+These are first-install commands for a verified Linux amd64 binary. On ARM64 use
+`bin/linux/blip-arm64`. Replace the example origin before starting the service.
+If the dedicated account and group already exist, skip `useradd`.
 
 ```bash
-sudo useradd -r -s /bin/false blip
-sudo mkdir -p /opt/blip/bin
-sudo cp bin/linux/blip-amd64 /opt/blip/bin/blip
-sudo chown -R blip:blip /opt/blip
-
+sudo useradd --system --user-group --no-create-home --shell /bin/false blip
+sudo install -d -o root -g root -m 0755 /opt/blip /opt/blip/bin
+sudo install -o root -g root -m 0755 bin/linux/blip-amd64 /opt/blip/bin/blip
+sudo install -d -o root -g root -m 0750 /etc/blip
+printf '%s\n' 'ALLOWED_ORIGINS=https://chat.example.com' | sudo install -o root -g root -m 0600 /dev/stdin /etc/blip/blip.env
+sudo install -o root -g root -m 0644 deploy/blip.service /etc/systemd/system/blip.service
+sudo systemd-analyze verify /etc/systemd/system/blip.service
+sudo systemctl daemon-reload
 sudo systemctl enable --now blip
 sudo systemctl status blip
 sudo journalctl -u blip -f
 ```
+
+For an existing installation, stop the service before replacement. If `blip` owned the old
+installation, move it aside and install a verified binary into fresh root-owned directories.
+Preserve the reviewed origin list in `/etc/blip/blip.env`. The unit requires that file.
+Leave `SERVER_PORT` out of it to keep the unit's loopback binding. Check permissions with
+`stat -c '%U %G %a %n' /opt/blip /opt/blip/bin /opt/blip/bin/blip` and expect `root root 755`
+on all three paths. Reload systemd and start the service after updating the unit.
 
 systemd sends `SIGTERM` on stop, which triggers the graceful shutdown path: stop accepting
 connections, close the HTTP server (15s budget), then close every WebSocket connection (15s budget),
