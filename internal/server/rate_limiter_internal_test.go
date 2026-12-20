@@ -10,6 +10,7 @@ import (
 	"go/parser"
 	"go/token"
 	"math"
+	"math/big"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -349,6 +350,60 @@ func TestRateLimiterLargeBurst(t *testing.T) {
 	rl := newRateLimiterAt(math.MaxInt, time.Second, rateLimiterEpoch)
 	if !rl.allowAt(rateLimiterEpoch) || rl.tokens != math.MaxInt-1 {
 		t.Fatal("one message must spend exactly one token at the maximum burst")
+	}
+}
+
+// TestRateLimiterTraces compares every four-attempt trace over six clock
+// changes with a single arbitrary-precision balance. The model never divides.
+// The starting state is empty, including for bursts too large to drain in a test.
+func TestRateLimiterTraces(t *testing.T) {
+	t.Parallel()
+	for _, burst := range []int{1, 3, 5, math.MaxInt} {
+		for _, interval := range []time.Duration{7, time.Second, math.MaxInt64} {
+			steps := [...]time.Duration{-1, 0, 1, interval / 2, interval - 1, interval}
+			for trace := range len(steps) * len(steps) * len(steps) * len(steps) {
+				var deltas [4]time.Duration
+				code := trace
+				for i := range deltas {
+					deltas[i] = steps[code%len(steps)]
+					code /= len(steps)
+				}
+				checkRateLimiterTrace(t, burst, interval, deltas)
+			}
+		}
+	}
+}
+
+func checkRateLimiterTrace(t *testing.T, burst int, interval time.Duration, deltas [4]time.Duration) {
+	t.Helper()
+	now, last := rateLimiterEpoch, rateLimiterEpoch
+	rl := newRateLimiterAt(burst, interval, now)
+	rl.tokens = 0
+	rate, cost := big.NewInt(int64(burst)), big.NewInt(int64(interval))
+	limit := new(big.Int).Mul(rate, cost)
+	var balance, actual, part big.Int
+	for i, delta := range deltas {
+		now = now.Add(delta)
+		if now.After(last) {
+			gain := big.NewInt(int64(now.Sub(last)))
+			balance.Add(&balance, gain.Mul(gain, rate))
+			if balance.Cmp(limit) > 0 {
+				balance.Set(limit)
+			}
+			last = now
+		}
+		want := balance.Cmp(cost) >= 0
+		if want {
+			balance.Sub(&balance, cost)
+		}
+		got := rl.allowAt(now)
+		actual.SetUint64(rl.tokens)
+		actual.Mul(&actual, cost)
+		actual.Add(&actual, part.SetUint64(rl.remainder))
+		if got != want || actual.Cmp(&balance) != 0 {
+			t.Fatalf("burst %d interval %v steps %v: got (%t, %v), want (%t, %v)",
+				burst, interval, deltas[:i+1], got, &actual, want, &balance)
+		}
 	}
 }
 

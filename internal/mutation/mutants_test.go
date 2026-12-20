@@ -114,6 +114,16 @@ var mutants = []mutant{
 		Kills: []string{"TestClockSeamIsTestOnly"},
 	},
 	{
+		Name:   "drop the carry when adding fractional credit",
+		Origin: "adecb42 carries the low word overflow into the high word before division",
+		Edits: []edit{{
+			File: "internal/server/rate_limiter.go",
+			Old:  "\tearned, remainder := bits.Div64(hi+carry, lo, rl.interval)",
+			New:  "\t_ = carry\n\tearned, remainder := bits.Div64(hi, lo, rl.interval)",
+		}},
+		Kills: []string{"TestRateLimiterTraces"},
+	},
+	{
 		Name:   "discard fractional credit after every refill",
 		Origin: "a split refill must reach the same token boundary as one elapsed step",
 		Edits: []edit{{

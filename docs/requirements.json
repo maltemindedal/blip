@@ -60,6 +60,12 @@
     "tests": ["TestRestrictedRelay"]
   },
   {
+    "id": "SEC-003",
+    "statement": "Each connection starts with one burst, spends one token per admitted message and retains exact fractional refill credit up to capacity. Frozen or backward clocks grant no credit.",
+    "source": "internal/server/rate_limiter.go",
+    "tests": ["TestRateLimiterThrottlesAtCapacity", "TestRateLimiterExactBoundaries", "TestRateLimiterLargeBurst", "TestRateLimiterTraces", "TestWebSocketRateLimiting"]
+  },
+  {
     "id": "LIFE-001",
     "statement": "Drain HTTP before the hub on service exit.",
     "source": "internal/server/service.go",
