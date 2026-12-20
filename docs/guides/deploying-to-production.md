@@ -49,7 +49,8 @@ Review proxy and service log access, retention, deletion, incident ownership and
 privacy requirements with the operator. Keep payload logging off.
 
 Run `bash scripts/check-deployment.sh blip:dev` after building the local image. It creates a
-temporary CA, uses a random loopback port and tears down its own Compose project. The checks
+temporary CA, uses a random loopback port and tears down its own Compose project. It sets an
+unreachable HTTP proxy on the test backend to exercise the direct health probe. The checks
 cover missing credentials, disallowed Origin, public routes, per-certificate admission and WSS
 delivery. Production CA policy, network reachability and workload capacity require separate tests.
 

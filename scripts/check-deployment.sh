@@ -5,7 +5,16 @@ umask 077
 dir=$(mktemp -d)
 export BLIP_IMAGE="${1:?pass the image to test}" BLIP_ORIGIN=https://app.example.test
 export BLIP_TLS_DIR="$dir/tls" BLIP_HTTPS_PORT=0
-stack=(docker compose --project-name "blip-check-$$-$RANDOM" -f deploy/compose.yaml)
+# A healthy relay must pass its image probe even with an unreachable HTTP proxy.
+cat > "$dir/proxy-env.yaml" <<'YAML'
+services:
+  blip:
+    environment:
+      http_proxy: http://127.0.0.1:1
+      no_proxy: ""
+      NO_PROXY: ""
+YAML
+stack=(docker compose --project-name "blip-check-$$-$RANDOM" -f deploy/compose.yaml -f "$dir/proxy-env.yaml")
 cleanup() {
   local status=$?
   "${stack[@]}" down --timeout 45 || status=1
@@ -28,5 +37,5 @@ mkdir "$BLIP_TLS_DIR"
 ) 2>"$dir/openssl.log"
 "${stack[@]}" up -d --wait --wait-timeout 90
 addr=$("${stack[@]}" port proxy 8443)
-curl -fsS --retry 8 --retry-connrefused --retry-delay 1 --max-time 5 --cacert "$dir/ca.crt" --cert "$dir/client.crt" --key "$dir/client.key" "https://$addr/"
+curl --noproxy '*' -fsS --retry 8 --retry-connrefused --retry-delay 1 --max-time 5 --cacert "$dir/ca.crt" --cert "$dir/client.crt" --key "$dir/client.key" "https://$addr/"
 go test -count=1 -tags deployment ./test/deployment -proxy-addr "$addr" -fixtures "$dir"

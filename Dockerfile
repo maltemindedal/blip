@@ -32,7 +32,7 @@ RUN --mount=type=cache,id=blip-go-build-${TARGETOS}-${TARGETARCH},target=/root/.
 # Stage 2: runtime
 FROM alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
 
-RUN apk add --no-cache ca-certificates tzdata wget && \
+RUN apk add --no-cache tzdata && \
     addgroup -g 1000 blip && \
     adduser -D -u 1000 -G blip blip
 
@@ -47,6 +47,6 @@ USER blip
 EXPOSE 8080
 
 HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
-    CMD wget --no-verbose --tries=1 --spider http://localhost:8080/ || exit 1
+    CMD ["busybox", "wget", "-Y", "off", "-q", "--spider", "http://127.0.0.1:8080/"]
 
 ENTRYPOINT ["/app/blip"]
