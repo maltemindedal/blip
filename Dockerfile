@@ -32,7 +32,9 @@ RUN --mount=type=cache,id=blip-go-build-${TARGETOS}-${TARGETARCH},target=/root/.
 # Stage 2: runtime
 FROM alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
 
-RUN apk add --no-cache tzdata && \
+# The pinned image can predate package fixes on the same Alpine branch.
+RUN apk upgrade --no-cache && \
+    apk add --no-cache tzdata && \
     addgroup -g 1000 blip && \
     adduser -D -u 1000 -G blip blip
 
