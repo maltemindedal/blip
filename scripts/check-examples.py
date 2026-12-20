@@ -47,3 +47,4 @@ result = subprocess.check_output(
 if result != "".join(f"received: {value}\n" for value in expected):
     sys.exit(f"{guide}: Python decoded {result!r}")
 print("Browser and Python examples decoded both records")
+subprocess.run(["node", "scripts/check-testpage.cjs"], check=True, timeout=10)

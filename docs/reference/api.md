@@ -55,6 +55,8 @@ not a 404. The Docker and Compose health checks poll this endpoint.
 A self-contained HTML page with connect/disconnect controls and a message log, compiled into the
 binary from `internal/server/testpage.html` with `go:embed`. Its JavaScript derives the WebSocket URL
 from `location`, so the page works at whatever host, port, or TLS terminator it is reached through.
+The page uses one socket at a time. While connecting or disconnecting it disables the
+connection button and message controls. After a close, you can connect again.
 It is a development aid — there is no flag to disable it, so block `/test` at the reverse proxy in
 production.
 

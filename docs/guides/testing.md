@@ -14,7 +14,9 @@ For a quick edit loop run `go test -race ./...`. To exercise only the verifier a
 run `.agents/skills/verify-blip/scripts/verify.sh smoke`. Its three-client relay checks both
 recipients and sender exclusion. The Go guide runs against a deterministic batched peer.
 Run `python3 scripts/check-examples.py` with Node.js to test the browser and Python decoders
-on that same record format using fixture transports.
+on that same record format using fixture transports. The command also runs
+`node scripts/check-testpage.cjs` to exercise repeated clicks during connection and
+shutdown, reconnects and failed handshakes with a simulated socket.
 
 | When | Additional checks |
 | --- | --- |
