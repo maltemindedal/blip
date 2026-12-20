@@ -170,6 +170,50 @@ func TestEmptyBuildDirectory(t *testing.T) {
 	}
 }
 
+// TestBuildOutputPaths checks the generated shell commands. It does not run
+// the server, remove files or build release artifacts.
+func TestBuildOutputPaths(t *testing.T) {
+	t.Parallel()
+	if _, err := exec.LookPath("make"); err != nil {
+		t.Skip("make is not on PATH")
+	}
+	for _, platform := range []struct{ os, root, run string }{
+		{"Unix", "$BUILD_DIR", `"$BUILD_DIR/blip"`},
+		{"Windows_NT", "$env:BUILD_DIR", `& "$env:BUILD_DIR/blip.exe"`},
+	} {
+		t.Run(platform.os, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+			defer cancel()
+			//nolint:gosec // the platform names are literal test cases above
+			cmd := exec.CommandContext(ctx, "make", "-n", "OS="+platform.os,
+				"BUILD_DIR=./release files/[1]", "VERSION=dev", "COMMIT=unknown", "BUILD_TIME=test",
+				"build-current", "build-raw", "build-all", "run")
+			if platform.os == "Unix" {
+				cmd.Args = append(cmd.Args, "release")
+			}
+			cmd.Dir = repoRoot(t)
+			cmd.Env = append(cmd.Environ(), "MAKEFLAGS=", "GNUMAKEFLAGS=", "MFLAGS=")
+			out, err := cmd.CombinedOutput()
+			if err != nil {
+				t.Fatalf("make -n failed: %v: %s", err, out)
+			}
+			commands := strings.ReplaceAll(string(out), "\r\n", "\n")
+			if strings.Contains(commands, "release files") || !strings.Contains(commands, "\n"+platform.run+"\n") {
+				t.Errorf("Makefile: use the exported BUILD_DIR as a quoted path for build and run on %s", platform.os)
+			}
+			for line := range strings.SplitSeq(commands, "\n") {
+				if strings.Contains(line, "go build ") && (!strings.Contains(line, `-o "`+platform.root+"/") ||
+					!strings.HasSuffix(line, `" ./cmd/server`)) {
+					t.Errorf("Makefile: quote the build output path in %s", line)
+				}
+			}
+			if platform.os == "Unix" && !strings.Contains(commands, `for dir in "$BUILD_DIR/linux" "$BUILD_DIR/MacOS" "$BUILD_DIR/windows"`) {
+				t.Error("Makefile: quote each destination when copying release notices")
+			}
+		})
+	}
+}
+
 // TestBuildCurrentOnWindows inspects the PowerShell recipe on any host.
 func TestBuildCurrentOnWindows(t *testing.T) {
 	t.Parallel()
@@ -184,7 +228,7 @@ func TestBuildCurrentOnWindows(t *testing.T) {
 	cmd.Env = append(cmd.Environ(), "MAKEFLAGS=", "GNUMAKEFLAGS=", "MFLAGS=")
 	out, err := cmd.CombinedOutput()
 	if err != nil || !strings.Contains(string(out), "$env:CGO_ENABLED='0'; go build ") ||
-		!strings.Contains(string(out), "-o ./bin/blip.exe ./cmd/server") {
+		!strings.Contains(string(out), `-o "$env:BUILD_DIR/blip.exe" ./cmd/server`) {
 		t.Errorf("Makefile: build-current needs a PowerShell build of blip.exe (%v):\n%s", err, out)
 	}
 }

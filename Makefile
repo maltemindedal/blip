@@ -20,7 +20,7 @@ endif
 
 # Variables
 BINARY_NAME=blip
-# Pass the cleanup path as data to both shells, including spaces and wildcards.
+# Read output paths from the environment so both shells keep them literal.
 export BUILD_DIR=./bin
 ifeq ($(strip $(BUILD_DIR)),)
 $(error BUILD_DIR must not be empty)
@@ -29,17 +29,19 @@ MAIN_PATH=./cmd/server
 COVERAGE_FILE=coverage.out
 COVERAGE_HTML=coverage.html
 
-# Platform-specific binary name
+# Quote OUTPUT_ROOT at each use, including the rest of the path.
 ifeq ($(OS),Windows_NT)
 BINARY=$(BINARY_NAME).exe
+OUTPUT_ROOT=$$env:BUILD_DIR
 else
 BINARY=$(BINARY_NAME)
+OUTPUT_ROOT=$$BUILD_DIR
 endif
 
 # Platform-specific directories
-LINUX_DIR=$(BUILD_DIR)/linux
-DARWIN_DIR=$(BUILD_DIR)/MacOS
-WINDOWS_DIR=$(BUILD_DIR)/windows
+LINUX_DIR=$(OUTPUT_ROOT)/linux
+DARWIN_DIR=$(OUTPUT_ROOT)/MacOS
+WINDOWS_DIR=$(OUTPUT_ROOT)/windows
 
 # Build information
 ifeq ($(OS),Windows_NT)
@@ -67,24 +69,24 @@ help:
 build: fmt vet
 ifeq ($(OS),Windows_NT)
 	Write-Host "Building $(BINARY) for current platform..."
-	go build $(LDFLAGS) -o $(BUILD_DIR)/$(BINARY) $(MAIN_PATH)
-	Write-Host "Binary built: $(BUILD_DIR)/$(BINARY)"
+	go build $(LDFLAGS) -o "$(OUTPUT_ROOT)/$(BINARY)" $(MAIN_PATH)
+	Write-Host "Binary built: $(OUTPUT_ROOT)/$(BINARY)"
 else
 	@echo "Building $(BINARY) for current platform..."
-	@go build $(LDFLAGS) -o $(BUILD_DIR)/$(BINARY) $(MAIN_PATH)
-	@echo "Binary built: $(BUILD_DIR)/$(BINARY)"
+	@go build $(LDFLAGS) -o "$(OUTPUT_ROOT)/$(BINARY)" $(MAIN_PATH)
+	@echo "Binary built: $(OUTPUT_ROOT)/$(BINARY)"
 endif
 
 ## build-raw: Build the application binary without running static checks
 build-raw:
 ifeq ($(OS),Windows_NT)
 	Write-Host "Building $(BINARY) for current platform (skipping checks)..."
-	go build $(LDFLAGS) -o $(BUILD_DIR)/$(BINARY) $(MAIN_PATH)
-	Write-Host "Binary built: $(BUILD_DIR)/$(BINARY)"
+	go build $(LDFLAGS) -o "$(OUTPUT_ROOT)/$(BINARY)" $(MAIN_PATH)
+	Write-Host "Binary built: $(OUTPUT_ROOT)/$(BINARY)"
 else
 	@echo "Building $(BINARY) for current platform (skipping checks)..."
-	@go build $(LDFLAGS) -o $(BUILD_DIR)/$(BINARY) $(MAIN_PATH)
-	@echo "Binary built: $(BUILD_DIR)/$(BINARY)"
+	@go build $(LDFLAGS) -o "$(OUTPUT_ROOT)/$(BINARY)" $(MAIN_PATH)
+	@echo "Binary built: $(OUTPUT_ROOT)/$(BINARY)"
 endif
 
 ## clean: Remove only the build directory and preserve shared Go caches
@@ -179,10 +181,10 @@ deps-update:
 run: build
 ifeq ($(OS),Windows_NT)
 	Write-Host "Running $(BINARY)..."
-	$(BUILD_DIR)/$(BINARY)
+	& "$(OUTPUT_ROOT)/$(BINARY)"
 else
 	@echo "Running $(BINARY)..."
-	$(BUILD_DIR)/$(BINARY)
+	"$(OUTPUT_ROOT)/$(BINARY)"
 endif
 
 ## dev: Run the application in development mode (with auto-restart)
@@ -261,84 +263,72 @@ docs:
 ## build-linux: Build for Linux (amd64)
 build-linux:
 ifeq ($(OS),Windows_NT)
-	if (-not (Test-Path $(LINUX_DIR))) { New-Item -ItemType Directory -Force -Path $(LINUX_DIR) }
 	Write-Host "Building for Linux (amd64)..."
-	$$env:CGO_ENABLED='0'; $$env:GOOS='linux'; $$env:GOARCH='amd64'; go build $(LDFLAGS) -o $(LINUX_DIR)/$(BINARY_NAME)-amd64 $(MAIN_PATH)
+	$$env:CGO_ENABLED='0'; $$env:GOOS='linux'; $$env:GOARCH='amd64'; go build $(LDFLAGS) -o "$(LINUX_DIR)/$(BINARY_NAME)-amd64" $(MAIN_PATH)
 	Write-Host "Linux binary built: $(LINUX_DIR)/$(BINARY_NAME)-amd64"
 else
-	@mkdir -p $(LINUX_DIR)
 	@echo "Building for Linux (amd64)..."
-	@CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build $(LDFLAGS) -o $(LINUX_DIR)/$(BINARY_NAME)-amd64 $(MAIN_PATH)
+	@CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build $(LDFLAGS) -o "$(LINUX_DIR)/$(BINARY_NAME)-amd64" $(MAIN_PATH)
 	@echo "Linux binary built: $(LINUX_DIR)/$(BINARY_NAME)-amd64"
 endif
 
 ## build-linux-arm64: Build for Linux (arm64)
 build-linux-arm64:
 ifeq ($(OS),Windows_NT)
-	if (-not (Test-Path $(LINUX_DIR))) { New-Item -ItemType Directory -Force -Path $(LINUX_DIR) }
 	Write-Host "Building for Linux (arm64)..."
-	$$env:CGO_ENABLED='0'; $$env:GOOS='linux'; $$env:GOARCH='arm64'; go build $(LDFLAGS) -o $(LINUX_DIR)/$(BINARY_NAME)-arm64 $(MAIN_PATH)
+	$$env:CGO_ENABLED='0'; $$env:GOOS='linux'; $$env:GOARCH='arm64'; go build $(LDFLAGS) -o "$(LINUX_DIR)/$(BINARY_NAME)-arm64" $(MAIN_PATH)
 	Write-Host "Linux ARM64 binary built: $(LINUX_DIR)/$(BINARY_NAME)-arm64"
 else
-	@mkdir -p $(LINUX_DIR)
 	@echo "Building for Linux (arm64)..."
-	@CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build $(LDFLAGS) -o $(LINUX_DIR)/$(BINARY_NAME)-arm64 $(MAIN_PATH)
+	@CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build $(LDFLAGS) -o "$(LINUX_DIR)/$(BINARY_NAME)-arm64" $(MAIN_PATH)
 	@echo "Linux ARM64 binary built: $(LINUX_DIR)/$(BINARY_NAME)-arm64"
 endif
 
 ## build-darwin: Build for macOS (Intel)
 build-darwin:
 ifeq ($(OS),Windows_NT)
-	if (-not (Test-Path $(DARWIN_DIR))) { New-Item -ItemType Directory -Force -Path $(DARWIN_DIR) }
 	Write-Host "Building for macOS (Intel)..."
-	$$env:CGO_ENABLED='0'; $$env:GOOS='darwin'; $$env:GOARCH='amd64'; go build $(LDFLAGS) -o $(DARWIN_DIR)/$(BINARY_NAME)-amd64 $(MAIN_PATH)
+	$$env:CGO_ENABLED='0'; $$env:GOOS='darwin'; $$env:GOARCH='amd64'; go build $(LDFLAGS) -o "$(DARWIN_DIR)/$(BINARY_NAME)-amd64" $(MAIN_PATH)
 	Write-Host "macOS Intel binary built: $(DARWIN_DIR)/$(BINARY_NAME)-amd64"
 else
-	@mkdir -p $(DARWIN_DIR)
 	@echo "Building for macOS (Intel)..."
-	@CGO_ENABLED=0 GOOS=darwin GOARCH=amd64 go build $(LDFLAGS) -o $(DARWIN_DIR)/$(BINARY_NAME)-amd64 $(MAIN_PATH)
+	@CGO_ENABLED=0 GOOS=darwin GOARCH=amd64 go build $(LDFLAGS) -o "$(DARWIN_DIR)/$(BINARY_NAME)-amd64" $(MAIN_PATH)
 	@echo "macOS Intel binary built: $(DARWIN_DIR)/$(BINARY_NAME)-amd64"
 endif
 
 ## build-darwin-arm64: Build for macOS (Apple Silicon)
 build-darwin-arm64:
 ifeq ($(OS),Windows_NT)
-	if (-not (Test-Path $(DARWIN_DIR))) { New-Item -ItemType Directory -Force -Path $(DARWIN_DIR) }
 	Write-Host "Building for macOS (Apple Silicon)..."
-	$$env:CGO_ENABLED='0'; $$env:GOOS='darwin'; $$env:GOARCH='arm64'; go build $(LDFLAGS) -o $(DARWIN_DIR)/$(BINARY_NAME)-arm64 $(MAIN_PATH)
+	$$env:CGO_ENABLED='0'; $$env:GOOS='darwin'; $$env:GOARCH='arm64'; go build $(LDFLAGS) -o "$(DARWIN_DIR)/$(BINARY_NAME)-arm64" $(MAIN_PATH)
 	Write-Host "macOS ARM64 binary built: $(DARWIN_DIR)/$(BINARY_NAME)-arm64"
 else
-	@mkdir -p $(DARWIN_DIR)
 	@echo "Building for macOS (Apple Silicon)..."
-	@CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build $(LDFLAGS) -o $(DARWIN_DIR)/$(BINARY_NAME)-arm64 $(MAIN_PATH)
+	@CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build $(LDFLAGS) -o "$(DARWIN_DIR)/$(BINARY_NAME)-arm64" $(MAIN_PATH)
 	@echo "macOS ARM64 binary built: $(DARWIN_DIR)/$(BINARY_NAME)-arm64"
 endif
 
 ## build-windows: Build for Windows (amd64)
 build-windows:
 ifeq ($(OS),Windows_NT)
-	if (-not (Test-Path $(WINDOWS_DIR))) { New-Item -ItemType Directory -Force -Path $(WINDOWS_DIR) }
 	Write-Host "Building for Windows (amd64)..."
-	$$env:CGO_ENABLED='0'; $$env:GOOS='windows'; $$env:GOARCH='amd64'; go build $(LDFLAGS) -o $(WINDOWS_DIR)/$(BINARY_NAME)-amd64.exe $(MAIN_PATH)
+	$$env:CGO_ENABLED='0'; $$env:GOOS='windows'; $$env:GOARCH='amd64'; go build $(LDFLAGS) -o "$(WINDOWS_DIR)/$(BINARY_NAME)-amd64.exe" $(MAIN_PATH)
 	Write-Host "Windows binary built: $(WINDOWS_DIR)/$(BINARY_NAME)-amd64.exe"
 else
-	@mkdir -p $(WINDOWS_DIR)
 	@echo "Building for Windows (amd64)..."
-	@CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build $(LDFLAGS) -o $(WINDOWS_DIR)/$(BINARY_NAME)-amd64.exe $(MAIN_PATH)
+	@CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build $(LDFLAGS) -o "$(WINDOWS_DIR)/$(BINARY_NAME)-amd64.exe" $(MAIN_PATH)
 	@echo "Windows binary built: $(WINDOWS_DIR)/$(BINARY_NAME)-amd64.exe"
 endif
 
 ## build-windows-arm64: Build for Windows (ARM64)
 build-windows-arm64:
 ifeq ($(OS),Windows_NT)
-	if (-not (Test-Path $(WINDOWS_DIR))) { New-Item -ItemType Directory -Force -Path $(WINDOWS_DIR) }
 	Write-Host "Building for Windows (ARM64)..."
-	$$env:CGO_ENABLED='0'; $$env:GOOS='windows'; $$env:GOARCH='arm64'; go build $(LDFLAGS) -o $(WINDOWS_DIR)/$(BINARY_NAME)-arm64.exe $(MAIN_PATH)
+	$$env:CGO_ENABLED='0'; $$env:GOOS='windows'; $$env:GOARCH='arm64'; go build $(LDFLAGS) -o "$(WINDOWS_DIR)/$(BINARY_NAME)-arm64.exe" $(MAIN_PATH)
 	Write-Host "Windows ARM64 binary built: $(WINDOWS_DIR)/$(BINARY_NAME)-arm64.exe"
 else
-	@mkdir -p $(WINDOWS_DIR)
 	@echo "Building for Windows (ARM64)..."
-	@CGO_ENABLED=0 GOOS=windows GOARCH=arm64 go build $(LDFLAGS) -o $(WINDOWS_DIR)/$(BINARY_NAME)-arm64.exe $(MAIN_PATH)
+	@CGO_ENABLED=0 GOOS=windows GOARCH=arm64 go build $(LDFLAGS) -o "$(WINDOWS_DIR)/$(BINARY_NAME)-arm64.exe" $(MAIN_PATH)
 	@echo "Windows ARM64 binary built: $(WINDOWS_DIR)/$(BINARY_NAME)-arm64.exe"
 endif
 
@@ -350,26 +340,26 @@ build-all: build-linux build-linux-arm64 build-darwin build-darwin-arm64 build-w
 build-current:
 ifeq ($(OS),Windows_NT)
 	Write-Host "Building for current platform..."
-	$$env:CGO_ENABLED='0'; go build $(LDFLAGS) -o $(BUILD_DIR)/$(BINARY) $(MAIN_PATH)
-	Write-Host "Binary built for current platform: $(BUILD_DIR)/$(BINARY)"
+	$$env:CGO_ENABLED='0'; go build $(LDFLAGS) -o "$(OUTPUT_ROOT)/$(BINARY)" $(MAIN_PATH)
+	Write-Host "Binary built for current platform: $(OUTPUT_ROOT)/$(BINARY)"
 else
 	@echo Building for current platform...
-	@CGO_ENABLED=0 go build $(LDFLAGS) -o $(BUILD_DIR)/$(BINARY_NAME)$(shell go env GOEXE) $(MAIN_PATH)
-	@echo Binary built for current platform: $(BUILD_DIR)/$(BINARY_NAME)$(shell go env GOEXE)
+	@CGO_ENABLED=0 go build $(LDFLAGS) -o "$(OUTPUT_ROOT)/$(BINARY_NAME)$(shell go env GOEXE)" $(MAIN_PATH)
+	@echo "Binary built for current platform: $(OUTPUT_ROOT)/$(BINARY_NAME)$(shell go env GOEXE)"
 endif
 
 # Create release build
 ## release: Create optimized release build for all platforms
 release: clean fmt vet lint test license-check
 	@echo Creating release builds...
-	@CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build $(RELEASE_LDFLAGS) -trimpath -o $(LINUX_DIR)/$(BINARY_NAME)-amd64 $(MAIN_PATH)
-	@CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build $(RELEASE_LDFLAGS) -trimpath -o $(LINUX_DIR)/$(BINARY_NAME)-arm64 $(MAIN_PATH)
-	@CGO_ENABLED=0 GOOS=darwin GOARCH=amd64 go build $(RELEASE_LDFLAGS) -trimpath -o $(DARWIN_DIR)/$(BINARY_NAME)-amd64 $(MAIN_PATH)
-	@CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build $(RELEASE_LDFLAGS) -trimpath -o $(DARWIN_DIR)/$(BINARY_NAME)-arm64 $(MAIN_PATH)
-	@CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build $(RELEASE_LDFLAGS) -trimpath -o $(WINDOWS_DIR)/$(BINARY_NAME)-amd64.exe $(MAIN_PATH)
-	@CGO_ENABLED=0 GOOS=windows GOARCH=arm64 go build $(RELEASE_LDFLAGS) -trimpath -o $(WINDOWS_DIR)/$(BINARY_NAME)-arm64.exe $(MAIN_PATH)
-	@echo Release builds created in $(BUILD_DIR)/
-	@for dir in $(LINUX_DIR) $(DARWIN_DIR) $(WINDOWS_DIR); do cp licenses.txt "$$dir/" || exit 1; done
+	@CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build $(RELEASE_LDFLAGS) -trimpath -o "$(LINUX_DIR)/$(BINARY_NAME)-amd64" $(MAIN_PATH)
+	@CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build $(RELEASE_LDFLAGS) -trimpath -o "$(LINUX_DIR)/$(BINARY_NAME)-arm64" $(MAIN_PATH)
+	@CGO_ENABLED=0 GOOS=darwin GOARCH=amd64 go build $(RELEASE_LDFLAGS) -trimpath -o "$(DARWIN_DIR)/$(BINARY_NAME)-amd64" $(MAIN_PATH)
+	@CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build $(RELEASE_LDFLAGS) -trimpath -o "$(DARWIN_DIR)/$(BINARY_NAME)-arm64" $(MAIN_PATH)
+	@CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build $(RELEASE_LDFLAGS) -trimpath -o "$(WINDOWS_DIR)/$(BINARY_NAME)-amd64.exe" $(MAIN_PATH)
+	@CGO_ENABLED=0 GOOS=windows GOARCH=arm64 go build $(RELEASE_LDFLAGS) -trimpath -o "$(WINDOWS_DIR)/$(BINARY_NAME)-arm64.exe" $(MAIN_PATH)
+	@echo "Release builds created in $(OUTPUT_ROOT)/"
+	@for dir in "$(LINUX_DIR)" "$(DARWIN_DIR)" "$(WINDOWS_DIR)"; do cp licenses.txt "$$dir/" || exit 1; done
 	@echo Creating checksums...
 	@sh scripts/checksums.sh "$(LINUX_DIR)" "$(BINARY_NAME)-amd64" "$(BINARY_NAME)-arm64"
 	@sh scripts/checksums.sh "$(DARWIN_DIR)" "$(BINARY_NAME)-amd64" "$(BINARY_NAME)-arm64"

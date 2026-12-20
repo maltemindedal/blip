@@ -261,6 +261,7 @@ failure message names the file to edit and the fix.
 | `TestMakefileDryRunsEveryDocumentedTarget` | `make -n <target>` succeeds for each documented target (skipped without make) |
 | `TestMakefilePreservesGoCaches`            | Unix and Windows dry runs of cleanup and aggregate targets use one literal build directory and preserve Go caches (skipped without make) |
 | `TestEmptyBuildDirectory`                  | A dry run rejects an empty `BUILD_DIR` before expanding output paths (skipped without make) |
+| `TestBuildOutputPaths`                     | Dry-run Unix and PowerShell builds and check quoting for output paths, server startup and Unix release notices (skipped without make) |
 | `TestReleaseChecksumFallback`              | Generate and verify a release manifest with only `shasum` on PATH (skipped without sh or shasum) |
 | `TestBuildCurrentOnWindows`                | Dry-run the PowerShell recipe for `build-current` and check its executable path (skipped without make) |
 | `TestToolPinsAgreeWithCI`                  | golangci-lint and govulncheck versions match `ci.yml`; neither is `@latest`   |
