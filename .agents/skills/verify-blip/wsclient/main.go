@@ -64,7 +64,7 @@ func check(addr, origin, mode, artifacts string) error {
 			}
 			fmt.Printf("Origin %q refused with HTTP 403\n", o)
 		}
-		return pair(url, origin, artifacts, relay)
+		return withClients(url, origin, artifacts, 3, relay)
 	case "limits":
 		if err := pair(url, origin, artifacts, sizeLimit); err != nil {
 			return err
@@ -78,7 +78,13 @@ func check(addr, origin, mode, artifacts string) error {
 }
 
 func pair(url, origin, artifacts string, run func(*websocket.Conn, *websocket.Conn) error) error {
-	var clients [2]*websocket.Conn
+	return withClients(url, origin, artifacts, 2, func(clients []*websocket.Conn) error {
+		return run(clients[0], clients[1])
+	})
+}
+
+func withClients(url, origin, artifacts string, count int, run func([]*websocket.Conn) error) error {
+	clients := make([]*websocket.Conn, count)
 	for i := range clients {
 		c, _, err := dial(url, origin)
 		if err != nil {
@@ -94,8 +100,8 @@ func pair(url, origin, artifacts string, run func(*websocket.Conn, *websocket.Co
 			}
 		}
 	}
-	fmt.Println("both clients connected")
-	return run(clients[0], clients[1])
+	fmt.Printf("%d clients connected\n", count)
+	return run(clients)
 }
 
 func waitRegistered(artifacts string, addr net.Addr) error {
@@ -168,17 +174,24 @@ func quiet(c *websocket.Conn, role string) error {
 	return nil
 }
 
-func relay(sender, receiver *websocket.Conn) error {
-	if err := send(sender, `{"content":"<hi> & bye","extra":1}`); err != nil {
+func relay(clients []*websocket.Conn) error {
+	if err := send(clients[0], `{"content":"<hi> & bye","extra":1}`); err != nil {
 		return err
 	}
-	if err := receive(receiver, `{"content":"\u003chi\u003e \u0026 bye"}`); err != nil {
+	for _, receiver := range clients[1:] {
+		if err := receive(receiver, `{"content":"\u003chi\u003e \u0026 bye"}`); err != nil {
+			return err
+		}
+	}
+	if err := quiet(clients[0], "sender"); err != nil {
 		return err
 	}
-	if err := quiet(sender, "sender"); err != nil {
-		return err
+	for _, receiver := range clients[1:] {
+		if err := quiet(receiver, "receiver"); err != nil {
+			return err
+		}
 	}
-	return quiet(receiver, "receiver")
+	return nil
 }
 
 func sizeLimit(sender, receiver *websocket.Conn) error {

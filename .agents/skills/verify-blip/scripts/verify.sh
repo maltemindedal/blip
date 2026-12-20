@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Drive Blip the way two WebSocket clients do and keep the evidence.
-# Usage: verify.sh <doctor|build|test|lint|vuln|launch|health|relay|limits|shutdown|stop|cleanup|all>
+# Drive Blip the way three WebSocket clients do and keep the evidence.
+# Usage: verify.sh <doctor|build|test|lint|vuln|launch|health|relay|limits|shutdown|stop|cleanup|smoke|all>
 set -uo pipefail
 umask 077
 
@@ -82,7 +82,7 @@ test_go() {
 lint() {
   local gl; gl="$(go env GOPATH)/bin/golangci-lint"
   [ -x "$gl" ] || { echo "  SKIP lint: run make install-tools to build CI's pinned golangci-lint"; SKIPPED=1; return; }
-  run lint "$gl" run --timeout=10m ./... "$CLIENT" || FAILED=1
+  run lint "$gl" run --timeout=10m --build-tags=deployment ./... "$CLIENT" || FAILED=1
   expect "golangci-lint exits 0" "$ART/lint.exit" "^0$"
 }
 
@@ -222,16 +222,24 @@ case "$STEP" in
   relay|limits) check_clients "$STEP" ;;
   stop) stop ;;
   cleanup) cleanup ;;
-  all|shutdown)
+  all|smoke|shutdown)
     if doctor; then
-      if [ "$STEP" = all ]; then
+      if [ "$STEP" != shutdown ]; then
         run shell-test bash "$HERE/verify_test.sh" || FAILED=1
+      fi
+      if [ "$STEP" = smoke ]; then
+        test_suite client-test "$CLIENT"
+      elif [ "$STEP" = all ]; then
+        run modules go mod verify || FAILED=1
+        run tidy go mod tidy -diff || FAILED=1
+        run packages go build ./... || FAILED=1
+        run bench go test -run '^$' -bench . -benchtime=10x ./internal/... || FAILED=1
         test_go
         lint
         vuln
       fi
       if launch; then
-        if [ "$STEP" = all ]; then health; check_clients relay; check_clients limits; fi
+        if [ "$STEP" != shutdown ]; then health; check_clients relay; check_clients limits; fi
         shutdown
         rm -rf "$WORK"
       elif [ -n "$SERVER_PID" ]; then
@@ -243,5 +251,6 @@ case "$STEP" in
     fi ;;
   *) sed -n '2,3p' "$0"; exit 2 ;;
 esac
+if [ "$STEP" = smoke ] && [ "$SKIPPED" != 0 ]; then FAILED=1; fi
 if [ "$FAILED" != 0 ]; then echo "RESULT: FAIL ($STEP)"; elif [ "$SKIPPED" != 0 ]; then echo "RESULT: PASS with SKIP ($STEP): skipped steps are unverified"; else echo "RESULT: PASS ($STEP)"; fi
 exit "$FAILED"

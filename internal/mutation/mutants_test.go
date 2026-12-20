@@ -2,6 +2,12 @@ package mutation
 
 var mutants = []mutant{
 	{
+		Name:   "an evicted client can still publish",
+		Origin: "delayed writer trace from the relay readiness review",
+		Edits:  []edit{{File: "internal/server/hub.go", Old: "if msg.Sender != nil {", New: "if false {"}},
+		Kills:  []string{"TestHubIgnoresEvictedSender"},
+	},
+	{
 		Name:   "SERVER_PORT is read but never applied",
 		Origin: "the test was added with test/repocheck's env-var cross-check",
 		Edits: []edit{{

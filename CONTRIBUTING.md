@@ -42,15 +42,11 @@ Without air, `make run` rebuilds and runs once.
 ## Before you push
 
 ```bash
-make ci-local
+.agents/skills/verify-blip/scripts/verify.sh all
 ```
 
-This runs `clean fmt vet lint test-coverage security-scan deps-check build`. The cleanup removes
-only `bin/` and preserves Go's shared build, test, and module caches. For a quicker edit loop, run
-
-```bash
-make fmt && make vet && make lint && make test
-```
+This runs the [local gate](docs/guides/testing.md#verification) on loopback. Install the pinned
+tools first and report every failure or skip. During edits use `go test -race ./...`.
 
 Checklist:
 
@@ -103,10 +99,10 @@ New behavior needs tests; bug fixes need a test that fails before the fix. See
 ## Branches and commits
 
 ```bash
-git checkout -b feature/short-description
+git checkout -b feat/short-description
 ```
 
-Prefixes in use: `feature/`, `fix/`, `docs/`, `refactor/`, `test/`, `chore/`.
+Prefixes in use: `feat/`, `fix/`, `docs/`, `refactor/`, `test/`, `chore/`, `perf/`, `ci/`.
 
 Commit messages: a short imperative summary on the first line, a blank line, then the why. Reference
 issues with `Closes #123`.
@@ -118,17 +114,17 @@ issues. CI must be green and a maintainer must approve before merge.
 
 ## Continuous integration
 
-`.github/workflows/ci.yml` runs on pushes and pull requests targeting `main` and `develop`:
+`.github/workflows/ci.yml` runs on pushes and pull requests targeting `main` and `develop`, nightly and on manual dispatch.
 
 | Job          | What it does                                                                  |
 | ------------ | ----------------------------------------------------------------------------- |
-| `test`       | Verifies the module is tidy, builds, runs `go test -race -shuffle=on` with coverage, uploads to Codecov |
+| `test`       | Verifies the module is tidy, builds, runs shuffled race tests with coverage, exercises live WebSockets, examples and notices, uploads to Codecov |
 | `bench`      | Runs every benchmark once as a compile-and-run smoke test                      |
 | `lint`       | golangci-lint v2.13.2 against `.golangci.yml`                                  |
 | `vulncheck`  | `govulncheck ./...`                                                            |
-| `docker`     | Builds the image and scans it with Trivy, uploading SARIF to the Security tab   |
+| `docker`     | Builds the image, tests the restricted stack and scans with Trivy   |
 
-Every job fails the run on its own, so there is no separate gate job. Runs are grouped per ref with
+Every job fails the run on its own, so there is no separate gate job. Runs are grouped per event and ref with
 `cancel-in-progress`, so pushing again supersedes a run still in flight.
 
 The Go version comes from `go.mod` via `go-version-file`, so the workflow never needs its own pin.

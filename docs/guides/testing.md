@@ -2,6 +2,45 @@
 
 How the suite is organized and how to run, extend, and measure it.
 
+## Verification
+
+Run `.agents/skills/verify-blip/scripts/verify.sh all` at the repository root with Bash, Go,
+Make, Python 3, curl and the tools from `make install-tools`. It checks module integrity and
+tidiness, builds, runs benchmark smoke, race tests, lint, govulncheck and the live relay.
+It uses loopback sockets and synthetic data. Module downloads and the vulnerability database
+need network access. Report each skipped step as unverified, even on exit zero.
+
+For a quick edit loop run `go test -race ./...`. To exercise only the verifier and the binary,
+run `.agents/skills/verify-blip/scripts/verify.sh smoke`. Its three-client relay checks both
+recipients and sender exclusion. The Go guide runs against a deterministic batched peer.
+Run `python3 scripts/check-examples.py` with Node.js to test the browser and Python decoders
+on that same record format using fixture transports.
+
+| When | Additional checks |
+| --- | --- |
+| Pull requests | Required test skips fail CI. Build and scan the image and exercise [restricted ingress](deploying-to-production.md#restricted-deployment) |
+| Nightly and manual | Repeat the integration suite 20 times and fuzz raw normalization for two minutes |
+| Before distribution | Run the manual workflow on the candidate commit, review the image inventory and complete [release checks](building-and-releasing.md#release-checks) |
+
+To reproduce locally use `go test -race -shuffle=on -count=20 ./test/integration` and
+`go test -run '^$' -fuzz '^FuzzNormalizeMessage$' -fuzztime=2m ./internal/server`. Keep any
+regression corpus that exposes a bug. The fuzzer compares JSON acceptance and output bytes
+against the standard library. The WebSocket layer separately checks text validity.
+
+## Contract checks
+
+[requirements.json](../requirements.json) links selected requirements to files and
+test names. Run `go test -count=1 -run '^(TestRequirementLinks|TestCIActionPins)$' ./test/repocheck`
+after changing these links or CI action versions. The link check catches missing files,
+missing test declarations and duplicate IDs. Review the assertions separately. A link
+to a deployment test still requires running the Docker check.
+
+Run `go test -race -run '^TestRegistryTraces$' ./internal/server` for the registry model.
+It compares the implementation with a one-slot mailbox for each of two clients over
+all 1,024 five-action traces of publishes and reads. It compares records and queue
+closure at reads and at the end of each trace. It does not prove liveness or explore
+concurrent socket schedules. Keep real-socket, race and shutdown tests alongside it.
+
 ## Layout
 
 Tests live in two places, split by what they reach: the package's unexported code, or the running
@@ -208,6 +247,7 @@ failure message names the file to edit and the fix.
 | `TestMakefilePreservesGoCaches`            | Unix and Windows dry runs of `clean`, `all`, `ci-local`, and `release` remove `./bin` without calling `go clean` (skipped without make) |
 | `TestToolPinsAgreeWithCI`                  | golangci-lint and govulncheck versions match `ci.yml`; neither is `@latest`   |
 | `TestGoVersionAgreesWithGoMod`             | Go versions named in docs and the Dockerfile match `go.mod`                   |
+| `TestDistributionInputs` | Image digest pins, Makefile stamps and notice generation |
 | `TestDockerTargetArgs`                     | The Dockerfile accepts BuildKit's target OS and architecture without defaults |
 | `TestDocIdentifiersExist`                  | Test, benchmark and helper names in docs are declared in some `.go` file      |
 | `TestAlertTableMatchesLogCalls`            | The alert table's `msg` and level match a `slog` call                         |
@@ -253,7 +293,7 @@ The harness runs the mutant without `-race`, so a bug only the race detector rev
 
 ## In CI
 
-The `test` job runs `go test -race -shuffle=on -coverprofile=coverage.out -covermode=atomic ./...`
+The `test` job runs `go test -json -race -shuffle=on -coverprofile=coverage.out -covermode=atomic ./...`
 on Ubuntu with the toolchain from `go.mod`. `-shuffle=on` randomizes test order, so a suite that
 depends on ordering fails in CI even when it passes locally. A separate `bench` job runs every
 benchmark once (`-benchtime=10x`) to keep them compiling. See

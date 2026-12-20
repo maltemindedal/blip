@@ -1,10 +1,12 @@
 # AGENTS.md
 
-Blip is a single-binary WebSocket relay: a message sent to `/ws` reaches every other connected client. A change here usually has to protect race-free hub shutdown, the allocation-free per-message hot path, wire output byte-identical to `encoding/json`, and docs that mirror the code.
+Blip is a single-binary WebSocket relay. Delivery to other peers is best effort. Preserve race-free hub shutdown, the allocation budgets below, wire output byte-identical to `encoding/json` and docs that mirror the code.
+
+Read [architecture decisions](docs/architecture/decisions.md) for scope and [requirements](docs/requirements.json) for the relevant test names. Keep IDs stable. Update affected statements, links and assertions together. Use a separate worktree per parallel task and coordinate changes to shared contracts, workflow pins and the hub lifecycle.
 
 ## Commands
 
-Pre-PR gate, mirroring CI's `test`, `lint`, `vulncheck` and `bench` jobs. Lint with the golangci-lint that `make install-tools` builds into `$(go env GOPATH)/bin` (CI's pinned version, compiled by your Go): one built with an older Go, such as a preinstalled binary, refuses this module.
+Run `.agents/skills/verify-blip/scripts/verify.sh all` before handoff. Report failures and skips. The underlying pre-PR commands mirror CI's `test`, `lint`, `vulncheck` and `bench` jobs. Lint with the golangci-lint that `make install-tools` builds into `$(go env GOPATH)/bin` (CI's pinned version, compiled by your Go): one built with an older Go, such as a preinstalled binary, refuses this module.
 
 ```bash
 go mod verify
@@ -19,7 +21,7 @@ go test -run '^$' -bench . -benchtime=10x ./internal/...
 - Edit loop: `go test -race ./...`. `make test` adds `-v` and buries the result in about 1,500 lines of log output.
 - Single test: `go test -race -run '^TestHubShutdownIsIdempotent$' -v ./internal/server` (unit tests; integration tests are in `./test/integration`).
 
-CI fails on these and on the image build (`docker build -t blip:dev .` locally, after editing `Dockerfile` or `.dockerignore`). Trivy findings, the Codecov upload (no token is configured) and coverage never fail it. Where CONTRIBUTING.md suggests `make ci-local`, run the gate above. Run `make clean`, `make all`, `make ci-local` or `make release` only when the user asks for that target. Each removes the build directory (`./bin` by default) and preserves Go's shared build, test, and module caches.
+CI fails on these and on the image build (`docker build -t blip:dev .` locally, after editing `Dockerfile` or `.dockerignore`). Run `bash scripts/check-deployment.sh blip:dev` for image or proxy changes. Manual release checks gate fixable HIGH and CRITICAL Trivy findings. PR image findings and coverage are advisory. Run `make clean`, `make all`, `make ci-local` or `make release` only when the user asks for that target. Each removes the build directory (`./bin` by default) and preserves Go's shared build, test, and module caches.
 
 The lifecycle tests in `test/integration` default to 127.0.0.1:18082-18086. Use `startService` and give each new lifecycle test its own default port. On a UDP reservation conflict the helper tries the next port ten higher and holds the selected UDP socket through cleanup. Use the returned service's address for all checks. Older checkouts without this lock still need separate runs.
 
@@ -29,6 +31,7 @@ A failing check names the file to edit. When an agent breaks a rule that nothing
 
 | Rule | Enforced by |
 | --- | --- |
+| Requirement IDs are unique and refer to source files and test declarations. Workflow actions use commit pins | `TestRequirementLinks`, `TestCIActionPins` |
 | `handleBroadcast`, `rateLimiter.allow` and `originPolicy.checkOrigin` make 0 allocations; `normalizeMessage` makes 1 for a canonical message | `TestHubBroadcastDoesNotAllocate`, `TestRateLimiterAllowDoesNotAllocate`, `TestOriginCheckDoesNotAllocate`, `TestNormalizeMessageAllocatesOnlyThePayload`. The benchmarks assert nothing |
 | Only the hub's run loop touches the client map | The compiler: the map is in a `registry` local to `Hub.run` |
 | Code past `New` never names the raw `Config`; every `Config` field reaches the settings | `TestRawConfigStopsAtTheBoundary`, `TestEveryConfigFieldReachesTheSettings` |
@@ -58,7 +61,7 @@ A failing check names the file to edit. When an agent breaks a rule that nothing
 
 ## Agent skills
 
-`.agents/skills/` holds only skills written for this repo; generic skills are installed globally. Claude Code reads skills only from `.claude/skills/`, so each skill there is a relative symlink to its directory in `.agents/skills/` (`.claude/skills/verify-blip` -> `../../.agents/skills/verify-blip`). A new skill needs both: its directory in `.agents/skills/` and its link in `.claude/skills/`. `verify-blip` launches its own server on a free loopback port, relays a message between two real WebSocket clients, checks Origin refusal, `/` and `/test`, and runs the race tests and lint. Run `.agents/skills/verify-blip/scripts/verify.sh all` and read its exit status. Evidence goes to `/tmp/blip-verify/<run>/`.
+`.agents/skills/` holds only skills written for this repo; generic skills are installed globally. Claude Code reads skills only from `.claude/skills/`, so each skill there is a relative symlink to its directory in `.agents/skills/` (`.claude/skills/verify-blip` -> `../../.agents/skills/verify-blip`). A new skill needs both: its directory in `.agents/skills/` and its link in `.claude/skills/`. `verify-blip` launches its own server on a free loopback port, relays a message from one WebSocket client to two others, checks Origin refusal, `/` and `/test`, and runs the race tests and lint. Run `.agents/skills/verify-blip/scripts/verify.sh all` and read its exit status. Evidence goes to `/tmp/blip-verify/<run>/`.
 
 ## Docs
 

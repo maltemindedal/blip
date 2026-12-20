@@ -41,7 +41,7 @@ BUILD_TIME ?= $(shell (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ss
 else
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo "dev")
 COMMIT ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo "unknown")
-BUILD_TIME ?= $(shell date -u +"%Y-%m-%dT%H:%M:%SZ")
+BUILD_TIME ?= $(shell git show -s --format=%cI HEAD 2>/dev/null || echo "unknown")
 endif
 
 # Build flags
@@ -213,14 +213,14 @@ install-tools:
 ## docker-build: Build Docker image
 docker-build:
 	@echo "Building Docker image..."
-	docker build -t $(BINARY_NAME):$(VERSION) .
+	docker build --build-arg VERSION=$(VERSION) --build-arg COMMIT=$(COMMIT) --build-arg BUILD_TIME=$(BUILD_TIME) -t $(BINARY_NAME):$(VERSION) .
 	docker tag $(BINARY_NAME):$(VERSION) $(BINARY_NAME):latest
 	@echo "Docker image built: $(BINARY_NAME):$(VERSION)"
 
 ## docker-run: Run application in Docker container
 docker-run: docker-build
 	@echo "Running Docker container..."
-	docker run --rm -p 8080:8080 $(BINARY_NAME):latest
+	docker run --rm --stop-timeout 45 -p 127.0.0.1:8080:8080 $(BINARY_NAME):latest
 
 # Generate mod graph for dependency analysis
 ## deps-graph: Generate dependency graph
@@ -229,13 +229,9 @@ deps-graph:
 	go mod graph | dot -T png -o deps-graph.png
 	@echo "Dependency graph saved as deps-graph.png"
 
-# Check for license compatibility
-## license-check: Check licenses of dependencies
+## license-check: Generate binary distribution notices
 license-check:
-	@echo "Checking dependency licenses..."
-	@which go-licenses > /dev/null || go install github.com/google/go-licenses@latest
-	go-licenses report ./... --template licenses.tpl > licenses.txt || true
-	@echo "License report saved to licenses.txt"
+	sh scripts/notices.sh
 
 # Performance benchmarks
 ## bench: Run performance benchmarks
@@ -354,7 +350,7 @@ build-current:
 
 # Create release build
 ## release: Create optimized release build for all platforms
-release: clean fmt vet lint test
+release: clean fmt vet lint test license-check
 	@echo Creating release builds...
 	@CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build $(RELEASE_LDFLAGS) -trimpath -o $(LINUX_DIR)/$(BINARY_NAME)-amd64 $(MAIN_PATH)
 	@CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build $(RELEASE_LDFLAGS) -trimpath -o $(LINUX_DIR)/$(BINARY_NAME)-arm64 $(MAIN_PATH)
@@ -363,6 +359,7 @@ release: clean fmt vet lint test
 	@CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build $(RELEASE_LDFLAGS) -trimpath -o $(WINDOWS_DIR)/$(BINARY_NAME)-amd64.exe $(MAIN_PATH)
 	@CGO_ENABLED=0 GOOS=windows GOARCH=arm64 go build $(RELEASE_LDFLAGS) -trimpath -o $(WINDOWS_DIR)/$(BINARY_NAME)-arm64.exe $(MAIN_PATH)
 	@echo Release builds created in $(BUILD_DIR)/
+	@for dir in $(LINUX_DIR) $(DARWIN_DIR) $(WINDOWS_DIR); do cp licenses.txt "$$dir/" || exit 1; done
 	@echo Creating checksums...
 	@cd $(LINUX_DIR) && (sha256sum * > checksums.txt 2>/dev/null || shasum -a 256 * > checksums.txt)
 	@cd $(DARWIN_DIR) && (sha256sum * > checksums.txt 2>/dev/null || shasum -a 256 * > checksums.txt)

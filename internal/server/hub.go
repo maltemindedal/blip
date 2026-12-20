@@ -214,6 +214,14 @@ func (r *registry) remove(client clientConn) {
 // Delivery is non-blocking: a client whose buffer is full is dropped rather
 // than allowed to stall the hub for everyone else.
 func (r *registry) handleBroadcast(msg broadcastMessage) {
+	// Eviction closes the inbox, but the read pump can still be active
+	// while the writer drains it. Only registered clients may publish.
+	if msg.Sender != nil {
+		if _, registered := r.clients[msg.Sender]; !registered {
+			return
+		}
+	}
+
 	r.failed = r.failed[:0]
 	delivered := 0
 

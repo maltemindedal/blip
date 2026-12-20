@@ -4,7 +4,7 @@ A message sent to `/ws` reaches every other connected client, normalized to exac
 
 ## Sub-features
 
-- `relay-fanout` delivers the message to the other client.
+- `relay-fanout` delivers the message to both other clients.
 - `relay-normalize` drops unknown fields and escapes `<`, `>` and `&` as `encoding/json` does.
 - `relay-no-echo` means the sender receives nothing.
 
@@ -18,7 +18,7 @@ Preconditions:
 
 - `verify.sh launch` printed `PASS server ready`.
 
-- **Relay.** Run `verify.sh relay`. The receiver must get exactly one normalized JSON object in a text frame. The sender and receiver must each time out on a one-second read. A duplicate in the same frame or a following frame fails the check. A disconnect fails the check.
+- **Relay.** Run `verify.sh relay`. Each receiver must get exactly one normalized JSON object in a text frame. The sender and both receivers must each time out on a one-second read. A duplicate in the same frame or a following frame fails the check. A disconnect fails the check.
 - **Proof.** `relay.stdout` and the `client registered` lines in `server.log`.
 
 ## Gotchas

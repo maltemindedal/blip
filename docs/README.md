@@ -33,6 +33,8 @@ Everything written about Blip, grouped by what you are trying to do. Start with
 | Document                                          | What it covers                                                        | For          |
 | ------------------------------------------------- | --------------------------------------------------------------------- | ------------ |
 | [Architecture overview](architecture/overview.md) | Components, message flow, lifecycle, concurrency model, design trade-offs | Contributors |
+| [Architecture decisions](architecture/decisions.md) | Scope, trade-offs and when to revisit them | Maintainers |
+| [Requirement index](requirements.json) | Stable IDs, source files and executable checks | Contributors |
 
 ## Contributing
 

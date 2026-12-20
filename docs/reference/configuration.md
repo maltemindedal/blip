@@ -82,7 +82,7 @@ These are compile-time constants. Changing them requires editing the source.
 | HTTP read header timeout     | 5s                         | `internal/server/service.go` |
 | HTTP idle timeout            | 60s                        | `internal/server/service.go` |
 | HTTP max header bytes        | 64 KiB                     | `internal/server/service.go` |
-| Shutdown budget              | 15s HTTP + 15s hub, 30s cap | `internal/server/service.go` |
+| Shutdown budget              | 15s HTTP + 15s hub, cooperative | `internal/server/service.go` |
 
 ## Examples
 

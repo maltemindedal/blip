@@ -106,8 +106,8 @@ func golangciVersionInCI(ci string) string {
 // is separate because a file that says @latest never disagrees with a file
 // that also says @latest.
 //
-// It covers only these two tools. The Makefile's go-licenses and godoc installs
-// are unpinned and not checked. A pin written in a form the patterns above do
+// It covers only these two tools. The Makefile's godoc install
+// is unpinned and not checked. A pin written in a form the patterns above do
 // not match is not seen.
 func TestToolPinsAgreeWithCI(t *testing.T) {
 	t.Parallel()
@@ -130,5 +130,41 @@ func TestToolPinsAgreeWithCI(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestDistributionInputs(t *testing.T) {
+	t.Parallel()
+	makefile := readFile(t, "Makefile")
+	for _, fragment := range []string{"--build-arg VERSION=$(VERSION)", "--build-arg COMMIT=$(COMMIT)", "git show -s --format=%cI HEAD", "sh scripts/notices.sh"} {
+		if !strings.Contains(makefile, fragment) {
+			t.Errorf("Makefile: missing %q in distribution recipes", fragment)
+		}
+	}
+	for line := range strings.SplitSeq(readFile(t, "Dockerfile"), "\n") {
+		if strings.HasPrefix(line, "FROM ") && !regexp.MustCompile(`@sha256:[0-9a-f]{64}( |$)`).MatchString(line) {
+			t.Errorf("Dockerfile: pin the manifest index for %q", line)
+		}
+	}
+}
+
+// TestCIActionPins checks literal action references in the CI workflow.
+// It cannot verify the referenced commit or transitive actions.
+func TestCIActionPins(t *testing.T) {
+	t.Parallel()
+	const workflow = ".github/workflows/ci.yml"
+	action := regexp.MustCompile(`^\s*(?:-\s+)?uses:\s+(\S+)`)
+	pin := regexp.MustCompile(`@[a-f0-9]{40}$`)
+	seen := 0
+	eachLine(readFile(t, workflow), func(n int, line string) {
+		if ref := action.FindStringSubmatch(line); ref != nil {
+			seen++
+			if !pin.MatchString(ref[1]) {
+				t.Errorf("%s:%d: pin %s to a verified commit", workflow, n, ref[1])
+			}
+		}
+	})
+	if seen == 0 {
+		t.Fatal("no actions found in .github/workflows/ci.yml")
 	}
 }

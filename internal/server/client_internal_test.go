@@ -207,3 +207,24 @@ func TestWriteFrameLeavesLaterMessagesForTheNextFrame(t *testing.T) {
 		t.Errorf("writeFrame left %d messages queued, want the 1 that arrived mid-frame", n)
 	}
 }
+
+// TestDefaultBatchSize exercises a writer that refills after the first dequeue.
+func TestDefaultBatchSize(t *testing.T) {
+	t.Parallel()
+	raw := `{"content":"` + strings.Repeat("<", defaultMaxMessageSize-14) + `"}`
+	record, err := normalizeMessage([]byte(raw))
+	if err != nil {
+		t.Fatal(err)
+	}
+	queue := make(chan []byte, sendBufferSz)
+	for range cap(queue) {
+		queue <- record
+	}
+	var batch bytes.Buffer
+	if err := writeFrame(&batch, record, queue); err != nil {
+		t.Fatal(err)
+	}
+	if len(record) != 3002 || batch.Len() != 771770 {
+		t.Fatalf("record=%d batch=%d, check documented receive limits in docs/reference/api.md", len(record), batch.Len())
+	}
+}

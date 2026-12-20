@@ -6,7 +6,7 @@ A small WebSocket broadcast server in Go — one binary, one direct dependency, 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![Go Version](https://img.shields.io/github/go-mod/go-version/maltemindedal/blip)](https://golang.org/)
 
-Clients connect to `/ws`, send JSON messages, and every other connected client receives them. That
+Clients connect to `/ws`, send JSON messages, and Blip attempts delivery to every other registered client. That
 is the whole feature set: no rooms, no history, no accounts. What it does bring is the operational
 surface you would otherwise write yourself — origin validation against CSWSH, per-connection rate
 limiting, message size caps, graceful shutdown, and a static cross-platform binary. Use it as a
@@ -51,8 +51,13 @@ allow-list — browsers set it automatically, other clients must not forget it.
 const ws = new WebSocket("ws://localhost:8080/ws");
 
 ws.onopen = () => ws.send(JSON.stringify({ content: "Hello" }));
-ws.onmessage = (event) => console.log(JSON.parse(event.data).content);
+ws.onmessage = (event) => {
+  for (const line of event.data.split("\n")) console.log(JSON.parse(line).content);
+};
 ```
+
+A WebSocket message can contain several newline-separated records. Size the receiver for the
+[whole batch](docs/reference/api.md#receiving-batches). Delivery is best effort, with no replay.
 
 Configuration is entirely environment variables:
 

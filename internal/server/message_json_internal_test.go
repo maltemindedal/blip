@@ -53,8 +53,8 @@ func TestNormalizeMessageMatchesEncodingJSON(t *testing.T) {
 	}
 }
 
-// TestAppendJSONStringExhaustiveRunes walks every rune the encoder can be
-// handed, which pins the short-form escapes (\b, \f, \n, \r, \t) and the
+// TestAppendJSONStringExhaustiveRunes covers U+0000 through U+2FFF,
+// including the short-form escapes (\b, \f, \n, \r, \t) and the
 // \u00XX fallback that quick.Check only reaches by chance.
 func TestAppendJSONStringExhaustiveRunes(t *testing.T) {
 	t.Parallel()
@@ -192,4 +192,32 @@ func BenchmarkNormalizeMessageStdlib(b *testing.B) {
 			b.Fatal(err)
 		}
 	}
+}
+
+func FuzzNormalizeMessage(f *testing.F) {
+	for _, raw := range []string{
+		`{"content":"plain"}`, `{"content":"<>&\n\u2028"}`, `{"content":1}`,
+		`{"content":"first","CONTENT":"last","extra":true}`, `null`, `{}`,
+		`{"content":null}`, `{"content":`, "{\"content\":\"\xff\"}",
+	} {
+		f.Add([]byte(raw))
+	}
+	f.Fuzz(func(t *testing.T, raw []byte) {
+		var m Message
+		err := json.Unmarshal(raw, &m)
+		got, gotErr := normalizeMessage(raw)
+		if (err == nil) != (gotErr == nil) {
+			t.Fatalf("acceptance differs: encoding/json: %v, normalizeMessage: %v", err, gotErr)
+		}
+		if err != nil {
+			return
+		}
+		want, err := json.Marshal(m)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Equal(got, want) {
+			t.Fatalf("got %q, want %q", got, want)
+		}
+	})
 }

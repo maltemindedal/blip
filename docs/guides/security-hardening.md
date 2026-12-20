@@ -94,9 +94,9 @@ client is unregistered.
 
 JSON framing counts toward the limit: `{"content":""}` costs 14 bytes, leaving roughly 498 bytes of
 text at the default. Raise it when clients send longer messages. The limit applies to the inbound
-frame, but the server re-encodes each message before relaying it and escaping can make it up to six
+WebSocket message, but the server re-encodes each message before relaying it and escaping can make it up to six
 times longer (`<` becomes the six bytes `\u003c`): a relayed message can reach
-`6 × MAX_MESSAGE_SIZE − 70` bytes, 3002 at the default. Each connection can also queue 256
+`6 × MAX_MESSAGE_SIZE − 70` bytes, 3,002 at the default. A [batch](../reference/api.md#receiving-batches) can reach 771,770 bytes. Each connection can also queue 256
 outbound messages, so `6 × MAX_MESSAGE_SIZE × 256 × connections` is a loose ceiling on buffered
 payload memory; queued payloads are shared between recipients, so real usage is usually far lower.
 
@@ -111,8 +111,9 @@ gosec ./...          # static analysis for insecure patterns
 
 CI runs `govulncheck ./...` on every push and pull request to `main` and `develop`, `gosec` as part
 of golangci-lint, and Trivy against the built image, uploading its findings to the repository's
-Security tab. `govulncheck` and `gosec` fail the run; Trivy does not, because its findings are
-reported to the Security tab without failing the job. `govulncheck` reports vulnerabilities in the
+Security tab where permissions allow. `govulncheck` and `gosec` fail the run. Image findings
+are advisory on pull requests. Manual dispatch adds a blocking scan for fixable HIGH and
+CRITICAL findings and produces a CycloneDX image inventory. `govulncheck` reports vulnerabilities in the
 Go toolchain itself, so a stdlib advisory fails CI until the Go version is bumped in `go.mod` —
 which CI reads directly — plus the `Dockerfile`, the README, and the docs that name the version.
 

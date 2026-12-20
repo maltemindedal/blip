@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"time"
+	"unicode/utf8"
 
 	"github.com/gorilla/websocket"
 )
@@ -163,9 +164,18 @@ func (c *wsClient) cleanupReadPump() {
 // handleReadMessage processes a single message read from the WebSocket and
 // reports whether the read loop should stop.
 func (c *wsClient) handleReadMessage() bool {
-	_, rawMessage, err := c.conn.ReadMessage()
+	kind, rawMessage, err := c.conn.ReadMessage()
 	if err != nil {
 		return c.handleReadError(err)
+	}
+
+	// Gorilla delegates text validity to the application. Check the complete
+	// message even when the bucket is empty. WriteControl is safe alongside
+	// the write pump and has its own deadline.
+	if kind == websocket.TextMessage && !utf8.Valid(rawMessage) {
+		closeData := websocket.FormatCloseMessage(websocket.CloseInvalidFramePayloadData, "")
+		_ = c.conn.WriteControl(websocket.CloseMessage, closeData, time.Now().Add(writeWait))
+		return true
 	}
 
 	if c.checkRateLimit() {

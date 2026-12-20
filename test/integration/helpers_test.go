@@ -3,6 +3,7 @@ package integration
 import (
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"testing"
 	"time"
 
@@ -25,11 +26,17 @@ func waitFor(t *testing.T, timeout time.Duration, what string, cond func() bool)
 	t.Fatalf("timed out after %v waiting for %s", timeout, what)
 }
 
+// Never pool a speculative dial from an expired readiness probe. An unused
+// connection can keep HTTP shutdown waiting for the entire header timeout.
+func probeClient(timeout time.Duration) *http.Client {
+	return &http.Client{Transport: &http.Transport{DisableKeepAlives: true}, Timeout: timeout}
+}
+
 func waitForServer(t *testing.T, svc *testService, timeout time.Duration) {
 	t.Helper()
 
 	url := svc.URL() + "/"
-	client := &http.Client{Timeout: pollInterval * 10}
+	client := probeClient(timeout)
 	waitFor(t, timeout, "server at "+url+" to accept requests", func() bool {
 		resp, err := client.Get(url)
 		if err == nil {
@@ -74,9 +81,7 @@ func assertBody(t *testing.T, resp response, expected string) {
 func makeRequest(t *testing.T, method, url string) response {
 	t.Helper()
 
-	client := &http.Client{
-		Timeout: 5 * time.Second,
-	}
+	client := probeClient(5 * time.Second)
 
 	req, err := http.NewRequest(method, url, http.NoBody)
 	if err != nil {
@@ -139,4 +144,18 @@ func dialUnregistered(t *testing.T, wsURL, origin string) *websocket.Conn {
 func sendMessage(conn *websocket.Conn, content string) error {
 	message := map[string]string{"content": content}
 	return conn.WriteJSON(message)
+}
+
+// TestHTTPProbesCloseConnections checks both helpers used before service shutdown.
+func TestHTTPProbesCloseConnections(t *testing.T) {
+	t.Parallel()
+	peer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !r.Close {
+			t.Errorf("probe kept a connection open on %s", r.URL.Path)
+		}
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer peer.Close()
+	waitForServer(t, &testService{addr: peer.Listener.Addr().String()}, shutdownBudget)
+	assertStatusCode(t, makeRequest(t, http.MethodGet, peer.URL+"/check"), http.StatusOK)
 }

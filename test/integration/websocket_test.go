@@ -71,7 +71,7 @@ func testSuccessfulWebSocketConnection(t *testing.T, wsURL, serverURL string) {
 func testInvalidHTTPMethod(t *testing.T, serverURL string) {
 	t.Helper()
 
-	resp, err := http.Post(serverURL+"/ws", "text/plain", strings.NewReader("test"))
+	resp, err := probeClient(shutdownBudget).Post(serverURL+"/ws", "text/plain", strings.NewReader("test"))
 	if err != nil {
 		t.Fatalf("Failed to make POST request: %v", err)
 	}
@@ -86,7 +86,7 @@ func testInvalidHTTPMethod(t *testing.T, serverURL string) {
 func testGETWithoutWebSocketHeaders(t *testing.T, serverURL string) {
 	t.Helper()
 
-	resp, err := http.Get(serverURL + "/ws")
+	resp, err := probeClient(shutdownBudget).Get(serverURL + "/ws")
 	if err != nil {
 		t.Fatalf("Failed to make GET request: %v", err)
 	}
@@ -571,4 +571,20 @@ func waitForSpecificMessage(t *testing.T, receiver *websocket.Conn, expectedCont
 	}
 
 	t.Fatalf("Expected '%s' message after tokens refilled", expectedContent)
+}
+
+func TestInvalidTextClosesBeforeBroadcast(t *testing.T) {
+	t.Parallel()
+	svc, hub := newTestServer(t)
+	sender, receiver := dialPair(t, hub, svc.wsURL(), svc.URL())
+	if err := sender.WriteMessage(websocket.TextMessage, []byte("{\"content\":\"\xff\"}")); err != nil {
+		t.Fatal(err)
+	}
+	if err := sender.SetReadDeadline(time.Now().Add(2 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := sender.ReadMessage(); !websocket.IsCloseError(err, websocket.CloseInvalidFramePayloadData) {
+		t.Fatalf("want 1007, got %v", err)
+	}
+	expectNoMessage(t, receiver, 200*time.Millisecond)
 }
