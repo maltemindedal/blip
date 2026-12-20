@@ -1,5 +1,12 @@
 # VS Code Configuration Notes
 
+## Cleaning build artifacts
+
+**Clean Build Artifacts** removes the workspace's `bin` directory and preserves
+`tmp` and `coverage.out`. Windows uses PowerShell 7 (`pwsh`) directly. Other
+platforms use Make. The [platform overrides](https://code.visualstudio.com/docs/debugtest/tasks#_operating-system-specific-properties)
+are in [tasks.json](tasks.json).
+
 ## Debugging tests
 
 Choose **Debug Integration Tests** to run the Go package in `test/integration`.

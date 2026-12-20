@@ -315,6 +315,11 @@ The `windows` job builds `./cmd/server` and runs `go test -json -count=1 -shuffl
 on Windows. `TestWindowsSocketDisconnect` uses wrapped Winsock errors and `TestAbruptDisconnect`
 uses a loopback TCP socket on the host. Cross-compiling the tests only checks that they build.
 
+Run `python scripts/check-windows-tasks.py` from the repository root on Windows with
+PowerShell 7. The Windows job runs the same check. It exercises the cleanup command
+twice in a temporary workspace and checks that `tmp` and `coverage.out` survive.
+It does not launch VS Code.
+
 A separate `bench` job runs every
 benchmark once (`-benchtime=10x`) to keep them compiling. See
 [Contributing](../../CONTRIBUTING.md#continuous-integration).

@@ -126,10 +126,18 @@
     },
     {
       "label": "Clean Build Artifacts",
-      "type": "shell",
-      "command": "make clean",
+      "type": "process",
+      "command": "make",
+      "args": ["clean"],
+      "options": { "cwd": "${workspaceFolder}" },
       "windows": {
-        "command": "pwsh -Command if (Test-Path bin) { Remove-Item -Recurse -Force bin }; if (Test-Path tmp) { Remove-Item -Recurse -Force tmp }; if (Test-Path coverage.out) { Remove-Item coverage.out }"
+        "command": "pwsh",
+        "args": [
+          "-NoProfile",
+          "-NonInteractive",
+          "-Command",
+          "if (Test-Path -LiteralPath ./bin -ErrorAction Stop) { Remove-Item -LiteralPath ./bin -Recurse -Force -ErrorAction Stop }"
+        ]
       },
       "group": "none",
       "presentation": {
