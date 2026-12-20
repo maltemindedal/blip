@@ -136,6 +136,9 @@ func TestToolPinsAgreeWithCI(t *testing.T) {
 func TestDistributionInputs(t *testing.T) {
 	t.Parallel()
 	makefile := readFile(t, "Makefile")
+	if strings.Count(makefile, "sh scripts/checksums.sh") != 3 {
+		t.Error("Makefile: generate checksums from explicit release files for Linux, macOS and Windows")
+	}
 	for _, fragment := range []string{"--build-arg VERSION=$(VERSION)", "--build-arg COMMIT=$(COMMIT)", "git show -s --format=%cI HEAD", "sh scripts/notices.sh"} {
 		if !strings.Contains(makefile, fragment) {
 			t.Errorf("Makefile: missing %q in distribution recipes", fragment)

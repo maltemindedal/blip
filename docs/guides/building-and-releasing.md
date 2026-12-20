@@ -66,7 +66,9 @@ bin/
 └── windows/  blip-amd64.exe, blip-arm64.exe, licenses.txt, checksums.txt
 ```
 
-Verify with `sha256sum -c checksums.txt` (`shasum -a 256 -c` on macOS).
+In each directory run `sha256sum -c checksums.txt` or `shasum -a 256 -c checksums.txt`.
+The manifest covers the two named binaries and `licenses.txt`. The generator uses
+`shasum` when `sha256sum` is unavailable. A missing input fails the release.
 
 `make release` starts by removing `bin/` so stale files stay out of the checksums.
 Go can reuse its shared build, test, and module caches.

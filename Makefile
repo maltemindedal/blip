@@ -361,9 +361,9 @@ release: clean fmt vet lint test license-check
 	@echo Release builds created in $(BUILD_DIR)/
 	@for dir in $(LINUX_DIR) $(DARWIN_DIR) $(WINDOWS_DIR); do cp licenses.txt "$$dir/" || exit 1; done
 	@echo Creating checksums...
-	@cd $(LINUX_DIR) && (sha256sum * > checksums.txt 2>/dev/null || shasum -a 256 * > checksums.txt)
-	@cd $(DARWIN_DIR) && (sha256sum * > checksums.txt 2>/dev/null || shasum -a 256 * > checksums.txt)
-	@cd $(WINDOWS_DIR) && (sha256sum * > checksums.txt 2>/dev/null || shasum -a 256 * > checksums.txt)
+	@sh scripts/checksums.sh "$(LINUX_DIR)" "$(BINARY_NAME)-amd64" "$(BINARY_NAME)-arm64"
+	@sh scripts/checksums.sh "$(DARWIN_DIR)" "$(BINARY_NAME)-amd64" "$(BINARY_NAME)-arm64"
+	@sh scripts/checksums.sh "$(WINDOWS_DIR)" "$(BINARY_NAME)-amd64.exe" "$(BINARY_NAME)-arm64.exe"
 	@echo Checksums saved to each platform directory
 
 ## list-platforms: List all supported GOOS/GOARCH combinations
