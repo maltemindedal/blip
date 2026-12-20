@@ -251,7 +251,8 @@ failure message names the file to edit and the fix.
 | ------------------------------------------ | ----------------------------------------------------------------------------- |
 | `TestMakefileDocumentedTargetsHaveRules`   | Every `## name:` help comment is followed by its `name:` rule line            |
 | `TestMakefileDryRunsEveryDocumentedTarget` | `make -n <target>` succeeds for each documented target (skipped without make) |
-| `TestMakefilePreservesGoCaches`            | Unix and Windows dry runs of `clean`, `all`, `ci-local`, and `release` remove `./bin` without calling `go clean` (skipped without make) |
+| `TestMakefilePreservesGoCaches`            | Unix and Windows dry runs of cleanup and aggregate targets use one literal build directory and preserve Go caches (skipped without make) |
+| `TestEmptyBuildDirectory`                  | A dry run rejects an empty `BUILD_DIR` before expanding output paths (skipped without make) |
 | `TestReleaseChecksumFallback`              | Generate and verify a release manifest with only `shasum` on PATH (skipped without sh or shasum) |
 | `TestBuildCurrentOnWindows`                | Dry-run the PowerShell recipe for `build-current` and check its executable path (skipped without make) |
 | `TestToolPinsAgreeWithCI`                  | golangci-lint and govulncheck versions match `ci.yml`; neither is `@latest`   |

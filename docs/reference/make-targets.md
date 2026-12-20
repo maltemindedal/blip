@@ -34,6 +34,11 @@ DWARF data.
 preserve Go's shared build, test, and module caches. The three aggregate targets pass
 `-count=1` to run tests afresh even when the compiled packages are cached.
 
+Use a dedicated output directory. Cleanup recursively removes the literal path in
+`BUILD_DIR` (default `./bin`). Make rejects an empty override because it could send
+builds to the filesystem root. Use simple directory names without spaces or shell
+metacharacters for builds, as other recipes still interpolate paths directly.
+
 ## Run
 
 | Target       | What it does                                             |

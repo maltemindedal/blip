@@ -16,7 +16,11 @@ endif
 
 # Variables
 BINARY_NAME=blip
-BUILD_DIR=./bin
+# Pass the cleanup path as data to both shells, including spaces and wildcards.
+export BUILD_DIR=./bin
+ifeq ($(strip $(BUILD_DIR)),)
+$(error BUILD_DIR must not be empty)
+endif
 MAIN_PATH=./cmd/server
 COVERAGE_FILE=coverage.out
 COVERAGE_HTML=coverage.html
@@ -83,11 +87,11 @@ endif
 clean:
 ifeq ($(OS),Windows_NT)
 	Write-Host "Cleaning up..."
-	if (Test-Path $(BUILD_DIR)) { Remove-Item -Recurse -Force $(BUILD_DIR) }
+	if (Test-Path -LiteralPath $$env:BUILD_DIR -ErrorAction Stop) { Remove-Item -LiteralPath $$env:BUILD_DIR -Recurse -Force -ErrorAction Stop }
 	Write-Host "Clean completed"
 else
 	@echo "Cleaning up..."
-	@rm -rf $(BUILD_DIR)
+	@rm -rf -- "$$BUILD_DIR"
 	@echo "Clean completed"
 endif
 
