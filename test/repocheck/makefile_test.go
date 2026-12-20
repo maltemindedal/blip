@@ -62,6 +62,25 @@ func TestMakefileDocumentedTargetsHaveRules(t *testing.T) {
 	}
 }
 
+// TestMakefilePhonyTargets reads literal .PHONY declarations. It does not
+// expand Make variables or evaluate conditional blocks.
+func TestMakefilePhonyTargets(t *testing.T) {
+	t.Parallel()
+	phony := map[string]bool{}
+	eachLine(readFile(t, "Makefile"), func(_ int, line string) {
+		if names, ok := strings.CutPrefix(line, ".PHONY:"); ok {
+			for name := range strings.FieldsSeq(names) {
+				phony[name] = true
+			}
+		}
+	})
+	for _, name := range documentedTargets(t) {
+		if !phony[name] {
+			t.Errorf("Makefile: add %q to .PHONY so a file of that name cannot suppress its recipe", name)
+		}
+	}
+}
+
 // TestMakefileDryRunsEveryDocumentedTarget runs `make -n <target>` for each
 // documented target, so an undefined prerequisite or a syntax error in the
 // Makefile fails here instead of when someone first runs the target. A dry run
@@ -98,9 +117,12 @@ func TestMakefilePreservesGoCaches(t *testing.T) {
 	if _, err := exec.LookPath("make"); err != nil {
 		t.Skip("make is not on PATH")
 	}
+	if !regexp.MustCompile(`(?m)^export BUILD_DIR=\./bin\r?$`).MatchString(readFile(t, "Makefile")) {
+		t.Error("Makefile: export BUILD_DIR with ./bin as its default for both cleanup recipes")
+	}
 	for _, platform := range []struct{ os, remove string }{
-		{"Unix", "rm -rf ./bin"},
-		{"Windows_NT", "Remove-Item -Recurse -Force ./bin"},
+		{"Unix", `rm -rf -- "$BUILD_DIR"`},
+		{"Windows_NT", "Remove-Item -LiteralPath $env:BUILD_DIR -Recurse -Force -ErrorAction Stop"},
 	} {
 		for _, target := range []string{
 			"clean", "all", "ci-local", "release",
@@ -115,7 +137,9 @@ func TestMakefilePreservesGoCaches(t *testing.T) {
 					"VERSION=dev", "COMMIT=unknown", "BUILD_TIME=test")
 				cmd.Args = append(cmd.Args, strings.Fields(target)...)
 				cmd.Dir = repoRoot(t)
-				// Test the defaults even when a parent make overrides BUILD_DIR.
+				if target == "clean" {
+					cmd.Args = append(cmd.Args, "BUILD_DIR=./test build/[1]")
+				}
 				cmd.Env = append(cmd.Environ(), "MAKEFLAGS=", "GNUMAKEFLAGS=", "MFLAGS=")
 				out, err := cmd.CombinedOutput()
 				if err != nil {
@@ -125,10 +149,24 @@ func TestMakefilePreservesGoCaches(t *testing.T) {
 					t.Errorf("Makefile: %s should run fresh tests:\n%s", target, out)
 				}
 				if !strings.Contains(string(out), platform.remove) || strings.Contains(string(out), "go clean") {
-					t.Errorf("Makefile: %s should remove ./bin without running go clean:\n%s", target, out)
+					t.Errorf("Makefile: %s should remove one literal build path without running go clean:\n%s", target, out)
 				}
 			})
 		}
+	}
+}
+
+// TestEmptyBuildDirectory checks Make's expansion without writing a binary.
+func TestEmptyBuildDirectory(t *testing.T) {
+	t.Parallel()
+	if _, err := exec.LookPath("make"); err != nil {
+		t.Skip("make is not on PATH")
+	}
+	cmd := exec.CommandContext(t.Context(), "make", "-n", "BUILD_DIR=", "VERSION=dev", "COMMIT=unknown", "BUILD_TIME=test", "build-raw")
+	cmd.Dir = repoRoot(t)
+	cmd.Env = append(cmd.Environ(), "MAKEFLAGS=", "GNUMAKEFLAGS=", "MFLAGS=")
+	if out, err := cmd.CombinedOutput(); err == nil || !strings.Contains(string(out), "BUILD_DIR must not be empty") {
+		t.Errorf("Makefile: reject an empty BUILD_DIR before expanding output paths (%v):\n%s", err, out)
 	}
 }
 

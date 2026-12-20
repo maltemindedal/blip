@@ -9,14 +9,22 @@ SHELL := pwsh.exe
 .SHELLFLAGS := -NoProfile -Command
 endif
 
-.PHONY: help build build-raw clean test test-unit test-integration test-coverage test-coverage-unit test-coverage-integration lint lint-fix security-scan deps-check deps-update deps-graph license-check bench race docs run dev fmt vet all ci-local install-tools docker-build docker-run build-linux build-linux-arm64 build-darwin build-darwin-arm64 build-windows build-windows-arm64 build-all
+.PHONY: help build build-raw build-current clean release list-platforms
+.PHONY: test test-unit test-integration test-coverage test-coverage-unit test-coverage-integration
+.PHONY: lint lint-fix security-scan deps-check deps-update deps-graph license-check
+.PHONY: bench race docs run dev fmt vet all ci-local install-tools docker-build docker-run
+.PHONY: build-linux build-linux-arm64 build-darwin build-darwin-arm64 build-windows build-windows-arm64 build-all
 
 # Default target
 .DEFAULT_GOAL := help
 
 # Variables
 BINARY_NAME=blip
-BUILD_DIR=./bin
+# Pass the cleanup path as data to both shells, including spaces and wildcards.
+export BUILD_DIR=./bin
+ifeq ($(strip $(BUILD_DIR)),)
+$(error BUILD_DIR must not be empty)
+endif
 MAIN_PATH=./cmd/server
 COVERAGE_FILE=coverage.out
 COVERAGE_HTML=coverage.html
@@ -83,11 +91,11 @@ endif
 clean:
 ifeq ($(OS),Windows_NT)
 	Write-Host "Cleaning up..."
-	if (Test-Path $(BUILD_DIR)) { Remove-Item -Recurse -Force $(BUILD_DIR) }
+	if (Test-Path -LiteralPath $$env:BUILD_DIR -ErrorAction Stop) { Remove-Item -LiteralPath $$env:BUILD_DIR -Recurse -Force -ErrorAction Stop }
 	Write-Host "Clean completed"
 else
 	@echo "Cleaning up..."
-	@rm -rf $(BUILD_DIR)
+	@rm -rf -- "$$BUILD_DIR"
 	@echo "Clean completed"
 endif
 
