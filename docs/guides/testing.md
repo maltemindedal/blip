@@ -266,7 +266,7 @@ failure message names the file to edit and the fix.
 | `TestToolPinsAgreeWithCI`                  | golangci-lint and govulncheck versions match `ci.yml`; neither is `@latest`   |
 | `TestDocsServerRecipe`                    | The docs command pins pkgsite and serves the local module on localhost |
 | `TestGoVersionAgreesWithGoMod`             | Go versions named in docs and the Dockerfile match `go.mod`                   |
-| `TestDistributionInputs` | Image digest pins, Makefile stamps and notice generation |
+| `TestDistributionInputs` | Image digest pins, runtime package upgrade, Makefile stamps and notice generation |
 | `TestServiceInstall` | Root ownership in the Linux install example and read-only service settings in the systemd unit |
 | `TestHostProxyExamples` | Host proxy route examples and per-IP and aggregate Nginx limits |
 | `TestDockerTargetArgs`                     | The Dockerfile accepts BuildKit's target OS and architecture without defaults |

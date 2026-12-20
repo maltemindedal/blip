@@ -74,6 +74,12 @@ non-root user `blip` (UID 1000). Entry point is `/app/blip`. The image uses Alpi
 CA bundle and BusyBox. The health check runs BusyBox `wget` in spider mode with proxy
 use disabled. Its interval is 30 seconds and its start period is 5 seconds.
 
+The base image digest fixes the starting filesystem. The build upgrades installed
+packages from the same Alpine branch before adding `tzdata`. Package versions
+can change between builds. For a release, use `docker build --no-cache` to
+[refresh cached build steps](https://docs.docker.com/build/cache/invalidation/).
+Scan the resulting image and retain its digest and inventory together.
+
 The Compose service additionally runs with a read-only root filesystem, all capabilities dropped, and
 `no-new-privileges`. The server writes nothing to disk, so nothing needs a writable mount.
 

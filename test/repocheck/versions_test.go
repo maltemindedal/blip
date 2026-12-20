@@ -151,10 +151,18 @@ func TestDistributionInputs(t *testing.T) {
 			t.Errorf("Makefile: missing %q in distribution recipes", fragment)
 		}
 	}
-	for line := range strings.SplitSeq(readFile(t, "Dockerfile"), "\n") {
+	dockerfile := readFile(t, "Dockerfile")
+	for line := range strings.SplitSeq(dockerfile, "\n") {
 		if strings.HasPrefix(line, "FROM ") && !regexp.MustCompile(`@sha256:[0-9a-f]{64}( |$)`).MatchString(line) {
 			t.Errorf("Dockerfile: pin the manifest index for %q", line)
 		}
+	}
+	// A digest pin can lag behind security updates in the stable repository.
+	// Trivy checks the actual packages in the candidate image.
+	_, runtime, _ := strings.Cut(dockerfile, "FROM alpine:")
+	rootSteps, _, _ := strings.Cut(runtime, "\nUSER ")
+	if !strings.Contains(rootSteps, "\nRUN apk upgrade --no-cache") {
+		t.Error("Dockerfile: upgrade Alpine runtime packages before switching users")
 	}
 }
 
