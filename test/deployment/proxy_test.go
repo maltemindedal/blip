@@ -23,7 +23,7 @@ var (
 )
 
 func TestRestrictedRelay(t *testing.T) {
-	root, err := os.ReadFile(filepath.Join(*certs, "ca.crt"))
+	root, err := os.ReadFile(filepath.Join(*certs, "server-ca.crt"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -31,9 +31,23 @@ func TestRestrictedRelay(t *testing.T) {
 	if !pool.AppendCertsFromPEM(root) {
 		t.Fatal("bad fixture CA")
 	}
-	cfg := &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12}
+	base := &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12}
+	withCert := func(name string) *tls.Config {
+		t.Helper()
+		cert, loadErr := tls.LoadX509KeyPair(filepath.Join(*certs, name+".crt"), filepath.Join(*certs, name+".key"))
+		if loadErr != nil {
+			t.Fatal(loadErr)
+		}
+		cfg := base.Clone()
+		// Always present the fixture, even when its issuer is absent from the
+		// proxy's CA list. Otherwise Go can silently send no certificate.
+		cfg.GetClientCertificate = func(*tls.CertificateRequestInfo) (*tls.Certificate, error) {
+			return &cert, nil
+		}
+		return cfg
+	}
 	const origin = "https://app.example.test"
-	dial := func(origin string, want int) *websocket.Conn {
+	dial := func(cfg *tls.Config, origin string, want int) *websocket.Conn {
 		t.Helper()
 		d := websocket.Dialer{TLSClientConfig: cfg, HandshakeTimeout: 5 * time.Second}
 		c, r, e := d.Dial("wss://"+*addr+"/ws", http.Header{"Origin": {origin}})
@@ -49,14 +63,10 @@ func TestRestrictedRelay(t *testing.T) {
 		}
 		return c
 	}
-	dial(origin, 400)
-	cert, err := tls.LoadX509KeyPair(filepath.Join(*certs, "client.crt"), filepath.Join(*certs, "client.key"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	cfg = cfg.Clone()
-	cfg.Certificates = []tls.Certificate{cert}
-	dial("https://blocked.example.test", 403)
+	dial(base, origin, 400)
+	dial(withCert("untrusted"), origin, 400)
+	cfg := withCert("client")
+	dial(cfg, "https://blocked.example.test", 403)
 	client := http.Client{Transport: &http.Transport{TLSClientConfig: cfg}, Timeout: 5 * time.Second}
 	defer client.CloseIdleConnections()
 	for path, want := range map[string]int{"/": 200, "/test": 404, "/ws/": 404, "/unknown": 404} {
@@ -69,10 +79,12 @@ func TestRestrictedRelay(t *testing.T) {
 			t.Fatalf("%s: got %d, want %d", path, r.StatusCode, want)
 		}
 	}
-	receiver := dial(origin, 101)
-	sender := dial(origin, 101)
-	dial(origin, 101)
-	dial(origin, 429)
+	receiver := dial(cfg, origin, 101)
+	dial(cfg, origin, 101)
+	dial(cfg, origin, 101)
+	dial(cfg, origin, 429)
+	// A second certificate from the same IP still has its own allowance.
+	sender := dial(withCert("peer"), origin, 101)
 	// Verify real relay traffic after exercising admission.
 	if err = receiver.SetReadDeadline(time.Now().Add(5 * time.Second)); err != nil {
 		t.Fatal(err)

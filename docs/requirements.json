@@ -55,7 +55,7 @@
   },
   {
     "id": "SEC-002",
-    "statement": "The restricted deployment requires a client certificate and limits concurrent upgrades per certificate.",
+    "statement": "The restricted deployment requires a certificate from the dedicated client CA and limits concurrent upgrades independently per certificate.",
     "source": "deploy/nginx.conf",
     "tests": ["TestRestrictedRelay"]
   },

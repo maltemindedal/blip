@@ -48,10 +48,13 @@ incident evidence and assess notification duties. Test reconnects with fresh cre
 Review proxy and service log access, retention, deletion, incident ownership and applicable
 privacy requirements with the operator. Keep payload logging off.
 
-Run `bash scripts/check-deployment.sh blip:dev` after building the local image. It creates a
-temporary CA, uses a random loopback port and tears down its own Compose project. The checks
-cover missing credentials, disallowed Origin, public routes, per-certificate admission and WSS
-delivery. Production CA policy, network reachability and workload capacity require separate tests.
+Run `bash scripts/check-deployment.sh blip:dev` after building the local image. It creates
+separate temporary server and client CAs, uses a random loopback port and tears down its own
+Compose project. It sets an unreachable HTTP proxy on the test backend to exercise the direct
+health probe. The checks cover missing certificates, a client certificate issued by the server
+CA, disallowed Origin and public routes. After one certificate reaches its three-connection
+limit, a second certificate on the same host connects and relays a message to the first.
+Production CA policy, network reachability and workload capacity require separate tests.
 
 The standalone Nginx and Caddy snippets below demonstrate TLS transport only. Supply audience
 authorization and connection admission before using them with restricted data.

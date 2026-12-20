@@ -57,9 +57,9 @@ docker run -d \
 `make docker-build` and `make docker-run` wrap the same commands, tagging the image with the
 Makefile's `VERSION` variable (derived from Git on POSIX hosts).
 
-Keep `SERVER_PORT` at its default inside the container. The image's `HEALTHCHECK` and the Compose
-health check both probe `http://localhost:8080/`, so changing the internal port breaks them — remap
-on the host side with `-p 127.0.0.1:9090:8080` instead.
+Keep `SERVER_PORT` at its default inside the container. Both Compose stacks inherit the image's
+`HEALTHCHECK`, which probes `http://127.0.0.1:8080/` directly even when `http_proxy` is set.
+To change the published port, remap it on the host with `-p 127.0.0.1:9090:8080`.
 
 ## What the image contains
 
@@ -69,9 +69,10 @@ arguments for the target platform. The compiler runs on the builder's platform. 
 Go's build cache on the builder, scoped to Blip and the target OS and architecture, so a source
 edit can reuse compiled packages. The runtime image receives the binary and binary notices from this stage.
 
-**Runtime stage** — `alpine:3.24` with `ca-certificates`, `tzdata`, and `wget`, running as the
-non-root user `blip` (UID 1000). Entry point is `/app/blip`. The health check runs
-`wget --spider` against `/` every 30 seconds after a 5-second grace period.
+**Runtime stage** — `alpine:3.24` with `tzdata` for named time zones, running as the
+non-root user `blip` (UID 1000). Entry point is `/app/blip`. The image uses Alpine's
+CA bundle and BusyBox. The health check runs BusyBox `wget` in spider mode with proxy
+use disabled. Its interval is 30 seconds and its start period is 5 seconds.
 
 The Compose service additionally runs with a read-only root filesystem, all capabilities dropped, and
 `no-new-privileges`. The server writes nothing to disk, so nothing needs a writable mount.
