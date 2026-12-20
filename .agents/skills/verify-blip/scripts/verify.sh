@@ -140,6 +140,18 @@ check_clients() {
   fi
 }
 
+# A separate invocation has no child handle. Check the full command for this
+# run before each signal, including any escalation after the grace period.
+matches_server() {
+  local args
+  if args="$(ps -ww -p "$1" -o args= 2>/dev/null)" && [ "$args" = "$BIN" ]; then
+    return 0
+  fi
+  echo "  FAIL cannot verify server PID $1 for $BIN"
+  FAILED=1
+  return 1
+}
+
 stop() {
   local pid i rc recorded
   recorded="$(cat "$ART/server.pid" 2>/dev/null)"
@@ -158,13 +170,16 @@ stop() {
       FAILED=1
       return 1
     fi
+    matches_server "$pid" || return 1
   fi
   if ! kill -TERM "$pid" 2>/dev/null; then
     echo "  FAIL server already exited or could not be signalled"
     FAILED=1
+    [ -n "$SERVER_PID" ] || return 1
   fi
   for i in $(seq 1 100); do kill -0 "$pid" 2>/dev/null || break; sleep 0.1; done
   if kill -0 "$pid" 2>/dev/null; then
+    matches_server "$pid" || return 1
     echo "  FAIL server did not stop after SIGTERM; forcing cleanup"
     FAILED=1
     kill -KILL "$pid" || return 1
@@ -205,7 +220,7 @@ shutdown() {
 }
 
 cleanup() {
-  stop
+  stop || return 1
   rm -rf "$WORK"
   echo "cleanup done; evidence kept in $ART"
 }

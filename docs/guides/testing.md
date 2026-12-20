@@ -10,6 +10,11 @@ tidiness, builds, runs benchmark smoke, race tests, lint, govulncheck and the li
 It uses loopback sockets and synthetic data. Module downloads and the vulnerability database
 need network access. Report each skipped step as unverified, even on exit zero.
 
+The verifier and the Linux and Windows CI test jobs check the JSON event stream.
+Every package that starts or reports a named test needs a final package result.
+A truncated stream can otherwise look successful after the first passing test.
+This check cannot detect a package missing entirely from the stream.
+
 For a quick edit loop run `go test -race ./...`. To exercise only the verifier and the binary,
 run `.agents/skills/verify-blip/scripts/verify.sh smoke`. Its three-client relay checks both
 recipients and sender exclusion. The Go guide runs against a deterministic batched peer.

@@ -15,8 +15,16 @@ if [ "$1" = test ]; then
   echo '{"Action":"start","Package":"example"}'
   if [ "$result" != empty ]; then
     echo '{"Action":"run","Package":"example","Test":"TestExample"}'
-    printf '{"Action":"%s","Package":"example","Test":"TestExample"}\n' "$result"
+    case "$result" in
+      truncated|unfinished) action=pass ;;
+      *) action=$result ;;
+    esac
+    printf '{"Action":"%s","Package":"example","Test":"TestExample"}\n' "$action"
   fi
+  case "$result" in
+    truncated) exit 0 ;;
+    unfinished) echo '{"Action":"start","Package":"other"}' ;;
+  esac
   echo '{"Action":"pass","Package":"example"}'
   exit 0
 fi
@@ -42,6 +50,8 @@ check_suite() {
 }
 
 check_suite pass pass 0 'RESULT: PASS (test)' 'client-test: 1 passed'
+check_suite truncated pass 1 'RESULT: FAIL' 'client-test: incomplete package results example'
+check_suite pass unfinished 1 'RESULT: FAIL' 'test: incomplete package results other'
 check_suite empty pass 1 'RESULT: FAIL' 'client-test: no tests ran'
 check_suite pass empty 1 'RESULT: FAIL' 'test: no tests ran'
 check_suite skip pass 0 'RESULT: PASS with SKIP' 'SKIP client-test: example.TestExample'
@@ -60,6 +70,28 @@ echo '{"Action":"pass","Package":"example/empty"}' >> "$tmp/events"
 if python3 "$summary" test "$tmp/testless" < "$tmp/events" > "$tmp/report" ||
    ! grep -Fq 'no tests ran example/empty' "$tmp/report"; then
   echo 'Expected an empty package with test files to fail' >&2
+  exit 1
+fi
+
+# A stale PID can now belong to another process. Use only our own fixture.
+dir="$tmp/stale"
+mkdir -p "$dir/work"
+touch "$dir/work/keep"
+sleep 60 &
+other=$!
+echo "$other" > "$dir/server.pid"
+rc=0
+BLIP_VERIFY_ARTIFACTS="$dir" "$verify" cleanup > "$tmp/cleanup.log" || rc=$?
+alive=0
+if kill -0 "$other" 2>/dev/null; then
+  alive=1
+  kill "$other"
+fi
+wait "$other" 2>/dev/null || true
+if [ "$rc" != 1 ] || [ "$alive" != 1 ] || [ ! -f "$dir/work/keep" ] ||
+   ! grep -q 'FAIL cannot verify server PID' "$tmp/cleanup.log"; then
+  cat "$tmp/cleanup.log" >&2
+  echo 'Expected cleanup to preserve an unrelated process and the work directory' >&2
   exit 1
 fi
 
