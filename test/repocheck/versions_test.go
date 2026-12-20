@@ -147,3 +147,24 @@ func TestDistributionInputs(t *testing.T) {
 		}
 	}
 }
+
+// TestCIActionPins checks literal action references in the CI workflow.
+// It cannot verify the referenced commit or transitive actions.
+func TestCIActionPins(t *testing.T) {
+	t.Parallel()
+	const workflow = ".github/workflows/ci.yml"
+	action := regexp.MustCompile(`^\s*(?:-\s+)?uses:\s+(\S+)`)
+	pin := regexp.MustCompile(`@[a-f0-9]{40}$`)
+	seen := 0
+	eachLine(readFile(t, workflow), func(n int, line string) {
+		if ref := action.FindStringSubmatch(line); ref != nil {
+			seen++
+			if !pin.MatchString(ref[1]) {
+				t.Errorf("%s:%d: pin %s to a verified commit", workflow, n, ref[1])
+			}
+		}
+	})
+	if seen == 0 {
+		t.Fatal("no actions found in .github/workflows/ci.yml")
+	}
+}

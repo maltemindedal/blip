@@ -111,8 +111,9 @@ gosec ./...          # static analysis for insecure patterns
 
 CI runs `govulncheck ./...` on every push and pull request to `main` and `develop`, `gosec` as part
 of golangci-lint, and Trivy against the built image, uploading its findings to the repository's
-Security tab. `govulncheck` and `gosec` fail the run; Trivy does not, because its findings are
-reported to the Security tab without failing the job. `govulncheck` reports vulnerabilities in the
+Security tab where permissions allow. `govulncheck` and `gosec` fail the run. Image findings
+are advisory on pull requests. Manual dispatch adds a blocking scan for fixable HIGH and
+CRITICAL findings and produces a CycloneDX image inventory. `govulncheck` reports vulnerabilities in the
 Go toolchain itself, so a stdlib advisory fails CI until the Go version is bumped in `go.mod` —
 which CI reads directly — plus the `Dockerfile`, the README, and the docs that name the version.
 

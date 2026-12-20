@@ -4,6 +4,9 @@ permissions:
   contents: read
 
 on:
+  workflow_dispatch:
+  schedule:
+    - cron: '37 3 * * *'
   push:
     branches: [main, develop]
   pull_request:
@@ -11,7 +14,7 @@ on:
 
 # A new push to the same ref supersedes any run still in flight.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -19,9 +22,11 @@ jobs:
     name: Build and Test
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
-      - uses: actions/setup-go@v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
           # Single source of truth for the toolchain version.
           go-version-file: go.mod
@@ -39,10 +44,32 @@ jobs:
         run: go build ./...
 
       - name: Test
-        run: go test -race -shuffle=on -coverprofile=coverage.out -covermode=atomic ./...
+        shell: bash
+        run: |
+          events="$RUNNER_TEMP/test.json"
+          go test -json -race -shuffle=on -coverprofile=coverage.out -covermode=atomic ./... > "$events" || {
+            cat "$events"
+            exit 1
+          }
+          python3 .agents/skills/verify-blip/scripts/test_results.py test < "$events"
+
+      - name: Exercise the binary and verifier
+        run: .agents/skills/verify-blip/scripts/verify.sh smoke
+
+      - name: Exercise browser and Python examples
+        run: python3 scripts/check-examples.py
+
+      - name: Check distribution notices
+        run: make license-check
+
+      - name: Stress lifecycle and fuzz normalization
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        run: |
+          go test -race -shuffle=on -count=20 ./test/integration
+          go test -run '^$' -fuzz '^FuzzNormalizeMessage$' -fuzztime=2m ./internal/server
 
       - name: Upload coverage
-        uses: codecov/codecov-action@v7
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7
         with:
           files: ./coverage.out
           flags: unittests
@@ -54,9 +81,11 @@ jobs:
     name: Benchmarks
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
-      - uses: actions/setup-go@v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
           go-version-file: go.mod
           cache: true
@@ -71,25 +100,29 @@ jobs:
     name: Lint
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
-      - uses: actions/setup-go@v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
           go-version-file: go.mod
           cache: true
 
-      - uses: golangci/golangci-lint-action@v9
+      - uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9
         with:
           version: v2.13.2
-          args: --timeout=10m
+          args: --timeout=10m --build-tags=deployment ./... ./.agents/skills/verify-blip/wsclient
 
   vulncheck:
     name: Vulnerability Scan
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
-      - uses: actions/setup-go@v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
           go-version-file: go.mod
           cache: true
@@ -106,24 +139,62 @@ jobs:
       contents: read
       security-events: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
-      - name: Build image
-        run: docker build -t blip:${{ github.sha }} .
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Build and verify the image
+        run: |
+          docker build --build-arg VERSION="$GITHUB_SHA" --build-arg COMMIT="$GITHUB_SHA" \
+            --build-arg BUILD_TIME="$(git show -s --format=%cI HEAD)" -t "blip:$GITHUB_SHA" .
+          test "$(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "blip:$GITHUB_SHA")" = "$GITHUB_SHA"
+          docker compose config --quiet
+          bash scripts/check-deployment.sh "blip:$GITHUB_SHA"
 
       - name: Scan image with Trivy
-        uses: aquasecurity/trivy-action@v0.36.0
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           image-ref: blip:${{ github.sha }}
           format: sarif
           output: trivy-results.sarif
           ignore-unfixed: true
 
+      - name: Check fixable release findings
+        if: github.event_name == 'workflow_dispatch'
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: blip:${{ github.sha }}
+          format: table
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: '1'
+
+      - name: Generate the release image inventory
+        if: github.event_name == 'workflow_dispatch'
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: blip:${{ github.sha }}
+          format: cyclonedx
+          output: blip.cdx.json
+
+      - name: Retain the release image inventory
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: blip-sbom-${{ github.sha }}
+          path: blip.cdx.json
+          if-no-files-found: error
+
       # Forks cannot write security events, so only upload from branches in this
       # repository. PRs from forks still build and scan; they just skip the
       # upload instead of failing it.
       - name: Upload Trivy results
-        uses: github/codeql-action/upload-sarif@v4
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
         if: always() && github.event.pull_request.head.repo.fork != true
         with:
           sarif_file: trivy-results.sarif

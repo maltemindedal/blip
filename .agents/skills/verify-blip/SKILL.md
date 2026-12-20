@@ -1,6 +1,6 @@
 ---
 name: verify-blip
-description: Drive Blip (single-binary Go WebSocket relay) the way two browser tabs do and capture proof. It runs the race tests and lint, launches its own server on a free loopback port, checks / and /test, and relays a message between two real WebSocket clients, covering Origin refusal, normalization, sender exclusion, size and rate limits, and SIGTERM shutdown. Use before claiming a Blip change works.
+description: Drive Blip (single-binary Go WebSocket relay) the way three browser tabs do and capture proof. It runs the race tests and lint, launches its own server on a free loopback port, checks / and /test, and relays a message from one real WebSocket client to two others, covering Origin refusal, normalization, sender exclusion, size and rate limits, and SIGTERM shutdown. Use before claiming a Blip change works.
 ---
 
 # Verify Blip
@@ -8,7 +8,7 @@ description: Drive Blip (single-binary Go WebSocket relay) the way two browser t
 Users touch Blip through `/ws` (WebSocket JSON `{"content":...}`), `/` (health) and `/test` (browser page). Everything goes through one helper:
 
 ```sh
-.agents/skills/verify-blip/scripts/verify.sh <doctor|build|test|lint|vuln|launch|health|relay|limits|shutdown|stop|cleanup|all>
+.agents/skills/verify-blip/scripts/verify.sh <doctor|build|test|lint|vuln|launch|health|relay|limits|shutdown|stop|cleanup|smoke|all>
 ```
 
 Each step prints `PASS`/`FAIL`/`SKIP` lines and ends with `RESULT: PASS`, `RESULT: PASS with SKIP` or `RESULT: FAIL`. The exit code is 0 unless something failed. A SKIP still means that step is unverified.
@@ -24,17 +24,18 @@ Each step prints `PASS`/`FAIL`/`SKIP` lines and ends with `RESULT: PASS`, `RESUL
 ## Drive
 
 - `test` runs `go test -json -race -count=1` on the client package and then on `-shuffle=on ./...`. Both suites must run tests. Named skips produce `PASS with SKIP` and include the package and test name. Packages without test files are ignored. Raw JSON events are in `client-test.stdout` and `test.stdout`.
-- `lint` runs `$(go env GOPATH)/bin/golangci-lint run --timeout=10m ./... ./.agents/skills/verify-blip/wsclient`. It SKIPs without that binary. A preinstalled lint built with an older Go refuses this module (AGENTS.md).
+- `lint` runs `$(go env GOPATH)/bin/golangci-lint run --timeout=10m --build-tags=deployment ./... ./.agents/skills/verify-blip/wsclient`. It SKIPs without that binary. A preinstalled lint built with an older Go refuses this module (AGENTS.md).
 - `vuln` runs `govulncheck ./...` (CI's govulncheck job) with the govulncheck on PATH or in `$(go env GOPATH)/bin`. It SKIPs without one and needs network for the vulnerability database.
 - `health` requires `GET /` to return 200 and `GET /test` to return `text/html`.
 - `relay` runs `go run ./.agents/skills/verify-blip/wsclient`, a real gorilla/websocket client.
   - Missing Origin and `Origin: http://blocked.test` each get HTTP 403.
-  - Two clients connect with the allowed Origin. The client waits for each address to appear in the registration log.
-  - The sender sends `{"content":"<hi> & bye","extra":1}`, and the receiver gets exactly `{"content":"\u003chi\u003e \u0026 bye"}`.
-  - After delivery, both sockets must time out on their next read. A second frame fails the check. A disconnect, echo, wrong frame type or unexpected bytes fail the command.
+  - Three clients connect with the allowed Origin. The client waits for each address to appear in the registration log.
+  - The sender sends `{"content":"<hi> & bye","extra":1}`, and both receivers get exactly `{"content":"\u003chi\u003e \u0026 bye"}`.
+  - After delivery, all three sockets must time out on their next read. A second frame fails the check. A disconnect, echo, wrong frame type or unexpected bytes fail the command.
 - `limits` uses fresh pairs to check delivery at 100 bytes, close 1009 at 101 bytes, and delivery of messages 1, 2 and a post-refill marker while message 3 is dropped.
 - `shutdown` launches a server, exchanges a message, sends SIGTERM with both clients connected and requires two disconnects, TCP refusal, graceful shutdown logs and process exit 0.
-- `all` runs doctor, shell regressions, test, lint, vuln, launch, health, relay, limits, shutdown and cleanup. The shell regressions use synthetic test events and separate loopback servers to check lost or changed PID files. It stops after doctor if doctor fails. The pre-PR commands in AGENTS.md also cover module verification, tidiness, the full build and benchmarks.
+- `smoke` runs the shell regressions, client tests and live probes in CI. A named skip fails this step.
+- `all` runs doctor, shell regressions, module verification, a read-only tidy diff, the package build, benchmark smoke, test, lint, vuln, launch, health, relay, limits, shutdown and cleanup. The shell regressions use synthetic test events and separate loopback servers to check lost or changed PID files. It stops after doctor if doctor fails.
 
 Go tooling skips directories that start with `.` in `./...`, so the skill names `./.agents/skills/verify-blip/wsclient` explicitly when testing the verifier itself.
 
