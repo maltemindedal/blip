@@ -10,7 +10,7 @@ docker compose up -d --build
 docker compose logs -f blip
 ```
 
-This builds the image, publishes port 8080, and applies the environment block in
+This builds the image, publishes port 8080 on 127.0.0.1, and applies the environment block in
 `docker-compose.yml` — the defaults plus `http://localhost:3000` as a second allowed origin. Visit
 <http://localhost:8080/test> to confirm.
 
@@ -46,7 +46,7 @@ docker build -t blip:latest .
 
 docker run -d \
   --name blip \
-  -p 8080:8080 \
+  --stop-timeout 45 -p 127.0.0.1:8080:8080 \
   -e ALLOWED_ORIGINS="https://chat.example.com" \
   -e MAX_MESSAGE_SIZE=1024 \
   -e RATE_LIMIT_BURST=10 \
@@ -55,11 +55,11 @@ docker run -d \
 ```
 
 `make docker-build` and `make docker-run` wrap the same commands, tagging the image with the
-Makefile's `VERSION` variable (`dev` unless you override it).
+Makefile's `VERSION` variable (derived from Git on POSIX hosts).
 
 Keep `SERVER_PORT` at its default inside the container. The image's `HEALTHCHECK` and the Compose
 health check both probe `http://localhost:8080/`, so changing the internal port breaks them — remap
-on the host side with `-p 9090:8080` instead.
+on the host side with `-p 127.0.0.1:9090:8080` instead.
 
 ## What the image contains
 
@@ -67,7 +67,7 @@ on the host side with `-p 9090:8080` instead.
 for a static, stripped binary. `GOOS` and `GOARCH` come from buildx's `TARGETOS`/`TARGETARCH`
 arguments for the target platform. The compiler runs on the builder's platform. BuildKit keeps
 Go's build cache on the builder, scoped to Blip and the target OS and architecture, so a source
-edit can reuse compiled packages. The runtime image receives only the binary from this stage.
+edit can reuse compiled packages. The runtime image receives the binary and binary notices from this stage.
 
 **Runtime stage** — `alpine:3.24` with `ca-certificates`, `tzdata`, and `wget`, running as the
 non-root user `blip` (UID 1000). Entry point is `/app/blip`. The health check runs
@@ -82,6 +82,7 @@ no change.
 
 ## Behind a reverse proxy
 
+For an authenticated example, see [the restricted stack](deploying-to-production.md#restricted-deployment).
 Do not publish 8080 to the internet. Expose it only to the proxy:
 
 ```yaml
@@ -107,8 +108,8 @@ is in [Deploying to production](deploying-to-production.md).
 
 ```bash
 docker compose restart blip
-docker inspect --format='{{.State.Health.Status}}' blip-server
-docker exec -it blip-server /bin/sh
+docker inspect --format='{{.State.Health.Status}}' "$(docker compose ps -q blip)"
+docker compose exec blip /bin/sh
 ```
 
 The container writes `log/slog` text records (`key=value`, each with a `level=`) to stderr, which

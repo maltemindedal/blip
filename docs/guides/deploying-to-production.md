@@ -14,6 +14,48 @@ Internet ──TLS──► Nginx or Caddy ──HTTP──► Blip (127.0.0.1:8
 The proxy terminates TLS, and Blip binds to loopback only. Blip itself speaks no TLS and has no
 authentication, so it must never be the public listener.
 
+## Restricted deployment
+
+Use [deploy/compose.yaml](../../deploy/compose.yaml) as a separate stack for **one trusted
+audience**. Its [Nginx configuration](../../deploy/nginx.conf) requires a client certificate
+issued by a dedicated CA. Anyone with such a certificate and an allowed Origin can read every
+message. The backend has no host port. Only the proxy listens on host loopback, by default at
+8443. Keep that binding for local validation. Expose a private interface only after network
+policy and TLS tests pass.
+
+Run this example from the repository root with Docker Compose. Supply a verified image, an
+exact browser origin and a directory containing only `server.crt`, `server.key` and
+`client-ca.crt`. Protect the key, keep the CA signing key offline and use different server and
+client credentials. The example values below are placeholders.
+
+```sh
+export BLIP_IMAGE=blip:verified
+export BLIP_ORIGIN=https://app.example.com
+export BLIP_TLS_DIR=/etc/blip/tls
+docker compose -f deploy/compose.yaml up -d --wait
+```
+
+The example caps upgraded requests at three per certificate and 100 overall. These are sample
+limits. Record expected peak clients, publishing rates, payload sizes, latency budget, allowed
+loss and recovery time. Exercise a peak burst, slow readers and reconnects. Measure memory,
+file descriptors, CPU, egress, evictions and end-to-end delay. Reduce admission limits until
+the workload fits the measured budget. Multiple relay replicas partition the audience.
+
+Certificate validation happens on connection. Existing sockets can outlive certificate expiry.
+Before use, assign an owner for rotation, revocation and active disconnects. On suspected
+disclosure restrict ingress, revoke or replace trust, terminate active sessions, preserve minimal
+incident evidence and assess notification duties. Test reconnects with fresh credentials.
+Review proxy and service log access, retention, deletion, incident ownership and applicable
+privacy requirements with the operator. Keep payload logging off.
+
+Run `bash scripts/check-deployment.sh blip:dev` after building the local image. It creates a
+temporary CA, uses a random loopback port and tears down its own Compose project. The checks
+cover missing credentials, disallowed Origin, public routes, per-certificate admission and WSS
+delivery. Production CA policy, network reachability and workload capacity require separate tests.
+
+The standalone Nginx and Caddy snippets below demonstrate TLS transport only. Supply audience
+authorization and connection admission before using them with restricted data.
+
 ## Checklist
 
 - [ ] Build a stripped binary (`make release`) or image (`docker build`)
@@ -64,7 +106,7 @@ server {
     add_header X-Content-Type-Options "nosniff" always;
     add_header Referrer-Policy "strict-origin-when-cross-origin" always;
 
-    location /ws {
+    location = /ws {
         proxy_pass http://blip_backend;
         proxy_http_version 1.1;
 
@@ -207,7 +249,7 @@ sudo journalctl -u blip -f
 
 systemd sends `SIGTERM` on stop, which triggers the graceful shutdown path: stop accepting
 connections, close the HTTP server (15s budget), then close every WebSocket connection (15s budget),
-capped at 30s overall. `TimeoutStopSec` must exceed that, or systemd will `SIGKILL` mid-drain.
+with a cooperative 30s budget overall. `TimeoutStopSec` must exceed that, or systemd will `SIGKILL` mid-drain.
 
 ## Firewall
 
@@ -287,7 +329,7 @@ that the codebase does not have.
 
 The deployable artifact is a single static binary with no migrations or persistent state, so
 rollback is: stop the service, swap the binary, start it. Keep the previous binary next to the
-current one, and version-control the environment file.
+current one, and version-control only non-secret configuration.
 
 ## Related
 
