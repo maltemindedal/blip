@@ -7,7 +7,7 @@ Everyone taking part in this project is expected to follow the [code of conduct]
 
 ## Development setup
 
-Prerequisites: Go 1.26.12 or later, Git, and optionally GNU Make.
+Prerequisites: Go 1.27.5 or later, Git, and optionally GNU Make.
 
 ```bash
 git clone https://github.com/maltemindedal/blip.git
@@ -121,7 +121,7 @@ issues. CI must be green and a maintainer must approve before merge.
 | `test`       | Verifies the module is tidy, builds, runs shuffled race tests with coverage, exercises live WebSockets, examples and notices, uploads to Codecov |
 | `windows`    | Builds the server and runs its internal tests on Windows, including Winsock error classification |
 | `bench`      | Runs every benchmark once as a compile-and-run smoke test                      |
-| `lint`       | golangci-lint v2.13.2 against `.golangci.yml`                                  |
+| `lint`       | golangci-lint v2.16.0 against `.golangci.yml`                                  |
 | `vulncheck`  | `govulncheck ./...`                                                            |
 | `docker`     | Builds the image, tests the restricted stack and scans with Trivy   |
 
