@@ -95,6 +95,9 @@ jobs:
       - name: Build the server
         run: go build ./cmd/server
 
+      - name: Check Windows editor tasks in a temporary workspace
+        run: python scripts/check-windows-tasks.py
+
       - name: Exercise Windows socket errors and server behavior
         shell: bash
         run: |

@@ -3,10 +3,13 @@
   "tasks": [
     {
       "label": "Build (Current Platform)",
-      "type": "shell",
-      "command": "make build-current",
+      "type": "process",
+      "command": "make",
+      "args": ["build-current"],
+      "options": { "cwd": "${workspaceFolder}" },
       "windows": {
-        "command": "go build -o ${workspaceFolder}\\bin\\blip.exe ${workspaceFolder}\\cmd\\server"
+        "command": "go",
+        "args": ["build", "-o", "./bin/blip.exe", "./cmd/server"]
       },
       "group": {
         "kind": "build",
@@ -31,8 +34,9 @@
     },
     {
       "label": "Run Server",
-      "type": "shell",
+      "type": "process",
       "command": "${workspaceFolder}/bin/blip",
+      "options": { "cwd": "${workspaceFolder}" },
       "windows": {
         "command": "${workspaceFolder}\\bin\\blip.exe"
       },
@@ -126,10 +130,18 @@
     },
     {
       "label": "Clean Build Artifacts",
-      "type": "shell",
-      "command": "make clean",
+      "type": "process",
+      "command": "make",
+      "args": ["clean"],
+      "options": { "cwd": "${workspaceFolder}" },
       "windows": {
-        "command": "pwsh -Command if (Test-Path bin) { Remove-Item -Recurse -Force bin }; if (Test-Path tmp) { Remove-Item -Recurse -Force tmp }; if (Test-Path coverage.out) { Remove-Item coverage.out }"
+        "command": "pwsh",
+        "args": [
+          "-NoProfile",
+          "-NonInteractive",
+          "-Command",
+          "if (Test-Path -LiteralPath ./bin -ErrorAction Stop) { Remove-Item -LiteralPath ./bin -Recurse -Force -ErrorAction Stop }"
+        ]
       },
       "group": "none",
       "presentation": {
