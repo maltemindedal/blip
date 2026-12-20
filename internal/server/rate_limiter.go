@@ -2,7 +2,10 @@
 // throttling that protects the hub from abuse.
 package server
 
-import "time"
+import (
+	"math/bits"
+	"time"
+)
 
 // rateLimiter is a token bucket sized for a single connection.
 //
@@ -10,10 +13,11 @@ import "time"
 // and only touched by that client's read pump, so the bucket needs no
 // synchronization. Do not share a limiter across goroutines.
 type rateLimiter struct {
-	tokens   float64
-	capacity float64
-	perNano  float64 // tokens replenished per nanosecond
-	last     time.Time
+	tokens    uint64
+	capacity  uint64
+	interval  uint64 // nanoseconds to refill the bucket
+	remainder uint64 // fractional token, in units of 1/interval
+	last      time.Time
 }
 
 // newRateLimiter builds a full bucket of capacity tokens that refills over
@@ -30,15 +34,17 @@ func newRateLimiter(capacity int, interval time.Duration) rateLimiter {
 // are used together or not at all. The same test-only constraint governs both;
 // it is stated once, on [rateLimiter.allowAt].
 func newRateLimiterAt(capacity int, interval time.Duration, now time.Time) rateLimiter {
-	perNano := float64(capacity) / float64(interval)
-	if perNano <= 0 {
-		perNano = float64(capacity)
+	if capacity <= 0 {
+		return rateLimiter{}
+	}
+	if interval <= 0 {
+		interval = time.Nanosecond
 	}
 
 	return rateLimiter{
-		tokens:   float64(capacity),
-		capacity: float64(capacity),
-		perNano:  perNano,
+		tokens:   uint64(capacity),
+		capacity: uint64(capacity),
+		interval: uint64(interval),
 		last:     now,
 	}
 }
@@ -70,19 +76,40 @@ func (rl *rateLimiter) allow() bool {
 // func-valued field would cost an indirect call per message and grow every
 // client.
 func (rl *rateLimiter) allowAt(now time.Time) bool {
-	if rl.capacity <= 0 {
+	if rl.capacity == 0 {
 		return true
 	}
 
 	if elapsed := now.Sub(rl.last); elapsed > 0 {
 		rl.last = now
-		rl.tokens = min(rl.capacity, rl.tokens+float64(elapsed)*rl.perNano)
+		rl.refill(uint64(elapsed))
 	}
 
-	if rl.tokens < 1 {
+	if rl.tokens == 0 {
 		return false
 	}
 
 	rl.tokens--
 	return true
+}
+
+// Each nanosecond earns capacity units and a token costs interval units.
+// Keep the remainder across attempts, discarding excess credit at capacity.
+func (rl *rateLimiter) refill(elapsed uint64) {
+	if elapsed >= rl.interval {
+		rl.tokens, rl.remainder = rl.capacity, 0
+		return
+	}
+
+	// The product can exceed 64 bits. Since elapsed and remainder are both
+	// below interval, the quotient is at most capacity and fits in one word.
+	hi, lo := bits.Mul64(elapsed, rl.capacity)
+	lo, carry := bits.Add64(lo, rl.remainder, 0)
+	earned, remainder := bits.Div64(hi+carry, lo, rl.interval)
+	if earned >= rl.capacity-rl.tokens {
+		rl.tokens, rl.remainder = rl.capacity, 0
+		return
+	}
+	rl.tokens += earned
+	rl.remainder = remainder
 }

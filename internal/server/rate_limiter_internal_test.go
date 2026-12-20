@@ -9,6 +9,8 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"math"
+	"math/big"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -297,6 +299,111 @@ func TestRateLimiterRestoresBurstAfterOneInterval(t *testing.T) {
 
 	if n := allowedAt(&rl, rateLimiterEpoch.Add(interval), capacity+1); n != capacity {
 		t.Fatalf("one interval restored %d messages, want %d", n, capacity)
+	}
+}
+
+// TestRateLimiterExactBoundaries pins the first eligible nanosecond, even
+// when earlier attempts split the refill into many small increments.
+func TestRateLimiterExactBoundaries(t *testing.T) {
+	t.Parallel()
+
+	t.Run("full burst", func(t *testing.T) {
+		const burst = 15
+		rl := newRateLimiterAt(burst, time.Second, rateLimiterEpoch)
+		drainRateLimiter(t, burst, attemptAt(&rl, rateLimiterEpoch))
+		drainRateLimiter(t, burst, attemptAt(&rl, rateLimiterEpoch.Add(time.Second)))
+	})
+	t.Run("split refill", func(t *testing.T) {
+		rl := newRateLimiterAt(5, time.Second, rateLimiterEpoch)
+		drainRateLimiter(t, 5, attemptAt(&rl, rateLimiterEpoch))
+		for i := 1; i <= 10; i++ {
+			now := rateLimiterEpoch.Add(time.Duration(i) * 20 * time.Millisecond)
+			if got := rl.allowAt(now); got != (i == 10) {
+				t.Fatalf("after %d increments allowed = %v, want the tenth only", i, got)
+			}
+		}
+	})
+	t.Run("long interval", func(t *testing.T) {
+		const interval = 365 * 24 * time.Hour
+		rl := newRateLimiterAt(1, interval, rateLimiterEpoch)
+		drainRateLimiter(t, 1, attemptAt(&rl, rateLimiterEpoch))
+		if rl.allowAt(rateLimiterEpoch.Add(interval - time.Nanosecond)) {
+			t.Fatal("granted a token one nanosecond early")
+		}
+		if !rl.allowAt(rateLimiterEpoch.Add(interval)) {
+			t.Fatal("denied a token at the interval boundary")
+		}
+	})
+	t.Run("wide product", func(t *testing.T) {
+		const interval = time.Duration(math.MaxInt64)
+		rl := newRateLimiterAt(3, interval, rateLimiterEpoch)
+		drainRateLimiter(t, 3, attemptAt(&rl, rateLimiterEpoch))
+		drainRateLimiter(t, 2, attemptAt(&rl, rateLimiterEpoch.Add(interval-time.Nanosecond)))
+		drainRateLimiter(t, 1, attemptAt(&rl, rateLimiterEpoch.Add(interval)))
+	})
+}
+
+// TestRateLimiterLargeBurst checks a single spend without draining a
+// platform-sized bucket. Small bursts cannot expose lost integer precision.
+func TestRateLimiterLargeBurst(t *testing.T) {
+	t.Parallel()
+	rl := newRateLimiterAt(math.MaxInt, time.Second, rateLimiterEpoch)
+	if !rl.allowAt(rateLimiterEpoch) || rl.tokens != math.MaxInt-1 {
+		t.Fatal("one message must spend exactly one token at the maximum burst")
+	}
+}
+
+// TestRateLimiterTraces compares every four-attempt trace over six clock
+// changes with a single arbitrary-precision balance. The model never divides.
+// The starting state is empty, including for bursts too large to drain in a test.
+func TestRateLimiterTraces(t *testing.T) {
+	t.Parallel()
+	for _, burst := range []int{1, 3, 5, math.MaxInt} {
+		for _, interval := range []time.Duration{7, time.Second, math.MaxInt64} {
+			steps := [...]time.Duration{-1, 0, 1, interval / 2, interval - 1, interval}
+			for trace := range len(steps) * len(steps) * len(steps) * len(steps) {
+				var deltas [4]time.Duration
+				code := trace
+				for i := range deltas {
+					deltas[i] = steps[code%len(steps)]
+					code /= len(steps)
+				}
+				checkRateLimiterTrace(t, burst, interval, deltas)
+			}
+		}
+	}
+}
+
+func checkRateLimiterTrace(t *testing.T, burst int, interval time.Duration, deltas [4]time.Duration) {
+	t.Helper()
+	now, last := rateLimiterEpoch, rateLimiterEpoch
+	rl := newRateLimiterAt(burst, interval, now)
+	rl.tokens = 0
+	rate, cost := big.NewInt(int64(burst)), big.NewInt(int64(interval))
+	limit := new(big.Int).Mul(rate, cost)
+	var balance, actual, part big.Int
+	for i, delta := range deltas {
+		now = now.Add(delta)
+		if now.After(last) {
+			gain := big.NewInt(int64(now.Sub(last)))
+			balance.Add(&balance, gain.Mul(gain, rate))
+			if balance.Cmp(limit) > 0 {
+				balance.Set(limit)
+			}
+			last = now
+		}
+		want := balance.Cmp(cost) >= 0
+		if want {
+			balance.Sub(&balance, cost)
+		}
+		got := rl.allowAt(now)
+		actual.SetUint64(rl.tokens)
+		actual.Mul(&actual, cost)
+		actual.Add(&actual, part.SetUint64(rl.remainder))
+		if got != want || actual.Cmp(&balance) != 0 {
+			t.Fatalf("burst %d interval %v steps %v: got (%t, %v), want (%t, %v)",
+				burst, interval, deltas[:i+1], got, &actual, want, &balance)
+		}
 	}
 }
 

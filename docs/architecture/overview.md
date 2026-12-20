@@ -136,6 +136,13 @@ value. Tokens refill continuously from elapsed time rather than on a timer, so t
 goroutine and no allocation per client. It carries no mutex because only that connection's read pump
 ever touches it; sharing a limiter across goroutines would be a bug.
 
+For a burst of B tokens and an interval of N nanoseconds, each elapsed nanosecond
+earns B units of credit. One token costs N units. The limiter keeps whole tokens
+and a remainder smaller than N. Rejected attempts preserve fractional credit.
+Reaching capacity discards excess credit. A full interval restores the entire
+burst. For shorter steps, the intermediate product can exceed 64 bits, so
+`math/bits` computes the quotient and remainder without floating-point rounding.
+
 The bucket reads the clock itself on the path that matters. `newRateLimiter` and `allow()` take no
 instant, so the read pump has no time to get wrong and the throttle a connection gets is the one it
 was configured with. Behind each sits an `-At` variant — `newRateLimiterAt(…, now)` and `allowAt(now)`
@@ -292,7 +299,8 @@ lives.
 ## Performance
 
 The hot paths are the ones that run per message, and all three are allocation-free or close to it.
-Measured with `make bench` on an AMD Ryzen 7 7800X3D; treat the absolute numbers as machine-specific
+The original measurements used `make bench` on an AMD Ryzen 7 7800X3D. The updated rate
+limiter was measured separately on an Apple M5 Pro. Treat the absolute numbers as machine-specific
 and the allocation counts as the durable part. Tests fail if the fan-out, rate limit check or origin
 check allocates, or if canonical normalization allocates more than once (see
 [Testing](../guides/testing.md#benchmarks)); the slow path's count is not checked.
@@ -302,7 +310,7 @@ check allocates, or if canonical normalization allocates more than once (see
 | Broadcast fan-out, 1000 clients     | ~35 us, 0 allocs        | Includes draining all 999 receivers; see below |
 | Message normalization, canonical    | ~46 ns, 1 alloc         | Scan and copy; no JSON round trip             |
 | Message normalization, slow path    | ~590 ns, 8 allocs       | `encoding/json` decode plus hand-rolled encode |
-| Rate limit check                    | ~6 ns, 0 allocs         | Lock-free token bucket                        |
+| Rate limit check                    | ~34 ns, 0 allocs        | Apple M5 Pro, including the clock read        |
 | Origin check, canonical header      | ~23 ns, 0 allocs        | Per handshake, not per message                 |
 
 The fan-out figure is conservative: `BenchmarkHubBroadcast` drains every receiver inside the timed

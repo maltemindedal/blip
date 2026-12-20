@@ -48,6 +48,13 @@ all 1,024 five-action traces of publishes and reads. It compares records and que
 closure at reads and at the end of each trace. It does not prove liveness or explore
 concurrent socket schedules. Keep real-socket, race and shutdown tests alongside it.
 
+Run `go test -race -run '^TestRateLimiter' ./internal/server` for the token bucket.
+`TestRateLimiterTraces` checks 15,552 four-attempt sequences starting from empty.
+It combines four burst sizes, three refill intervals and six clock changes at each
+step, including a rewind and a frozen clock. A test-only arbitrary-precision
+balance checks each decision and the credit left after it. This finite comparison
+does not cover every setting or clock sequence.
+
 ## Layout
 
 Tests live in two places, split by what they reach: the package's unexported code, or the running
