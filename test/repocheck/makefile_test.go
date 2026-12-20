@@ -62,6 +62,25 @@ func TestMakefileDocumentedTargetsHaveRules(t *testing.T) {
 	}
 }
 
+// TestMakefilePhonyTargets reads literal .PHONY declarations. It does not
+// expand Make variables or evaluate conditional blocks.
+func TestMakefilePhonyTargets(t *testing.T) {
+	t.Parallel()
+	phony := map[string]bool{}
+	eachLine(readFile(t, "Makefile"), func(_ int, line string) {
+		if names, ok := strings.CutPrefix(line, ".PHONY:"); ok {
+			for name := range strings.FieldsSeq(names) {
+				phony[name] = true
+			}
+		}
+	})
+	for _, name := range documentedTargets(t) {
+		if !phony[name] {
+			t.Errorf("Makefile: add %q to .PHONY so a file of that name cannot suppress its recipe", name)
+		}
+	}
+}
+
 // TestMakefileDryRunsEveryDocumentedTarget runs `make -n <target>` for each
 // documented target, so an undefined prerequisite or a syntax error in the
 // Makefile fails here instead of when someone first runs the target. A dry run

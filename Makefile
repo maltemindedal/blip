@@ -9,7 +9,11 @@ SHELL := pwsh.exe
 .SHELLFLAGS := -NoProfile -Command
 endif
 
-.PHONY: help build build-raw clean test test-unit test-integration test-coverage test-coverage-unit test-coverage-integration lint lint-fix security-scan deps-check deps-update deps-graph license-check bench race docs run dev fmt vet all ci-local install-tools docker-build docker-run build-linux build-linux-arm64 build-darwin build-darwin-arm64 build-windows build-windows-arm64 build-all
+.PHONY: help build build-raw build-current clean release list-platforms
+.PHONY: test test-unit test-integration test-coverage test-coverage-unit test-coverage-integration
+.PHONY: lint lint-fix security-scan deps-check deps-update deps-graph license-check
+.PHONY: bench race docs run dev fmt vet all ci-local install-tools docker-build docker-run
+.PHONY: build-linux build-linux-arm64 build-darwin build-darwin-arm64 build-windows build-windows-arm64 build-all
 
 # Default target
 .DEFAULT_GOAL := help
