@@ -254,6 +254,7 @@ failure message names the file to edit and the fix.
 | `TestGoVersionAgreesWithGoMod`             | Go versions named in docs and the Dockerfile match `go.mod`                   |
 | `TestDistributionInputs` | Image digest pins, Makefile stamps and notice generation |
 | `TestServiceInstall` | Root ownership in the Linux install example and read-only service settings in the systemd unit |
+| `TestHostProxyExamples` | Host proxy route examples and per-IP and aggregate Nginx limits |
 | `TestDockerTargetArgs`                     | The Dockerfile accepts BuildKit's target OS and architecture without defaults |
 | `TestDocIdentifiersExist`                  | Test, benchmark and helper names in docs are declared in some `.go` file      |
 | `TestAlertTableMatchesLogCalls`            | The alert table's `msg` and level match a `slog` call                         |

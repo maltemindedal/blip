@@ -56,13 +56,15 @@ CA, disallowed Origin and public routes. After one certificate reaches its three
 limit, a second certificate on the same host connects and relays a message to the first.
 Production CA policy, network reachability and workload capacity require separate tests.
 
-The standalone Nginx and Caddy snippets below demonstrate TLS transport only. Supply audience
-authorization and connection admission before using them with restricted data.
+The standalone Nginx and Caddy examples below expose only `/` and `/ws` over HTTPS.
+Neither authenticates clients. Add admission controls for the intended audience before
+using either with restricted data.
 
 ## Checklist
 
 - [ ] Build a stripped binary (`make release`) or image (`docker build`)
-- [ ] `SERVER_PORT=127.0.0.1:8080` so the process is unreachable from outside the host
+- [ ] Bind a host process to `127.0.0.1:8080` or keep the container backend on a private network without a published port
+- [ ] Set and test connection limits per client and across the relay
 - [ ] `ALLOWED_ORIGINS` set to your real front-end origins — never `*`
 - [ ] Reverse proxy configured with WebSocket upgrade headers and long read timeouts
 - [ ] TLS certificate installed and auto-renewing
@@ -87,9 +89,22 @@ does not cover `https://www.example.com`. See the
 
 ## Nginx
 
-`/etc/nginx/sites-available/blip`:
+Include the following file in the Nginx `http` context. On hosts using
+`/etc/nginx/sites-available/blip`, install the certificate and key at the configured paths
+before enabling the site. Replace the example hostname and certificate paths throughout.
+
+The [connection limits](https://nginx.org/en/docs/http/ngx_http_limit_conn_module.html)
+below allow ten concurrent `/ws` requests per source IP and 100 total for this virtual
+server. Excess requests receive HTTP 429. These sample limits apply after the request
+headers have been read. They do not bound incomplete handshakes or traffic to `/`.
+Use them when Nginx sees the client address directly. Users behind a shared NAT can
+consume the same allowance. Behind another proxy, verify trusted address forwarding
+or use the [certificate-based example](#restricted-deployment).
 
 ```nginx
+limit_conn_zone $binary_remote_addr zone=blip_ip:1m;
+limit_conn_zone $server_name zone=blip_server:1m;
+
 upstream blip_backend {
     server 127.0.0.1:8080;
 }
@@ -110,7 +125,10 @@ server {
     add_header Referrer-Policy "strict-origin-when-cross-origin" always;
 
     location = /ws {
-        proxy_pass http://blip_backend;
+        limit_conn blip_ip 10;
+        limit_conn blip_server 100;
+        limit_conn_status 429;
+        proxy_pass http://blip_backend/ws;
         proxy_http_version 1.1;
 
         # Required for the upgrade to succeed
@@ -123,21 +141,20 @@ server {
         proxy_set_header X-Forwarded-For   $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
 
-        # WebSockets are long-lived; the default 60s read timeout would cut them
+        # Allow idle connections to receive Blip's 54-second pings.
         proxy_read_timeout 86400;
         proxy_send_timeout 86400;
         proxy_buffering    off;
     }
 
-    # Development page — not for production
-    location /test { return 404; }
-
-    location / {
-        proxy_pass http://blip_backend;
+    location = / {
+        proxy_pass http://blip_backend/;
         proxy_set_header Host            $host;
         proxy_set_header X-Real-IP       $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
     }
+
+    location / { return 404; }
 
     access_log /var/log/nginx/blip-access.log;
     error_log  /var/log/nginx/blip-error.log;
@@ -161,39 +178,48 @@ strips it.
 
 ## Caddy
 
-Caddy obtains and renews certificates automatically and needs no special WebSocket configuration.
+Caddy handles WebSocket upgrades automatically. The [route blocks](https://caddyserver.com/docs/caddyfile/directives/handle)
+limit forwarding to the two public paths. Enforce per-client and aggregate connection
+limits upstream of this example.
 
 ```caddy
 chat.example.com {
-    header {
-        Strict-Transport-Security "max-age=31536000; includeSubDomains"
-        X-Frame-Options "DENY"
-        X-Content-Type-Options "nosniff"
-        Referrer-Policy "strict-origin-when-cross-origin"
-    }
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Frame-Options "DENY"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+	}
 
-    respond /test 404
+	@relay path / /ws
+	handle @relay {
+		reverse_proxy 127.0.0.1:8080
+	}
+	handle {
+		respond 404
+	}
 
-    reverse_proxy localhost:8080
-
-    log {
-        output file /var/log/caddy/blip.log
-        format json
-    }
+	log {
+		output file /var/log/caddy/blip.log
+		format json
+	}
 }
 ```
 
 ## TLS with Let's Encrypt
 
-For Nginx:
+Start with a working HTTP site for the domain. Use [Certbot's Nginx plugin](https://eff-certbot.readthedocs.io/en/stable/using.html#nginx)
+to obtain the certificate before loading the HTTPS configuration above. Check that
+the generated paths match the site.
 
 ```bash
 sudo apt install certbot python3-certbot-nginx
-sudo certbot --nginx -d chat.example.com
+sudo certbot certonly --nginx -d chat.example.com
 sudo certbot renew --dry-run
 ```
 
-Certbot installs its own renewal timer. Caddy handles renewal internally — nothing to configure.
+Verify that automatic renewal is scheduled and that Nginx reloads the renewed certificate.
+Caddy handles renewal internally.
 
 Once TLS is live, clients dial `wss://chat.example.com/ws`. Browsers refuse plain `ws://` from an
 HTTPS page.

@@ -5,6 +5,35 @@ import (
 	"testing"
 )
 
+// TestHostProxyExamples checks the routing and admission directives in the
+// guide. Syntax and runtime behavior still need the actual proxy binaries.
+func TestHostProxyExamples(t *testing.T) {
+	t.Parallel()
+	const guide = "docs/guides/deploying-to-production.md"
+	doc := strings.ReplaceAll(readFile(t, guide), "\r\n", "\n")
+	for language, directives := range map[string][]string{
+		"nginx": {
+			"limit_conn_zone $binary_remote_addr zone=blip_ip:",
+			"limit_conn_zone $server_name zone=blip_server:",
+			"limit_conn blip_ip ", "limit_conn blip_server ", "limit_conn_status 429;",
+			"location = /ws {", "location = / {", "location / { return 404; }",
+		},
+		"caddy": {"@relay path / /ws", "handle @relay {", "respond 404"},
+	} {
+		_, rest, found := strings.Cut(doc, "```"+language+"\n")
+		example, _, closed := strings.Cut(rest, "\n```")
+		if !found || !closed {
+			t.Errorf("%s: missing %s example", guide, language)
+			continue
+		}
+		for _, directive := range directives {
+			if !strings.Contains(example, directive) {
+				t.Errorf("%s: %s example needs %q", guide, language, directive)
+			}
+		}
+	}
+}
+
 // TestServiceInstall checks the shipped unit and the documented installation
 // commands. It cannot verify the permissions or drop-ins on an operator's host.
 func TestServiceInstall(t *testing.T) {
