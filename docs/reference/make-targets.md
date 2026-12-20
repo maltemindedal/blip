@@ -75,7 +75,12 @@ preserve Go's shared build, test, and module caches. The three aggregate targets
 `install-tools` installs golangci-lint, govulncheck, gosec, goimports, and air with `go install`,
 each at a pinned version (golangci-lint and govulncheck at the versions CI uses).
 
-`docs` starts a local `godoc` server on <http://localhost:6060>.
+`make docs` serves this module with the Makefile's pinned version of `pkgsite`.
+Open [the server package](http://localhost:6060/github.com/maltemindedal/blip/internal/server)
+after the listener starts. The first run downloads the tool through Go's module cache.
+Pkgsite may look up the module path and version on deps.dev for an external link.
+Include the module path in `GOPRIVATE` to suppress that lookup for private modules.
+Stop the server with Ctrl+C. For terminal output use `go doc ./internal/server`.
 
 `deps-graph` needs Graphviz on `PATH`.
 

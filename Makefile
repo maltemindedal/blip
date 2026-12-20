@@ -245,13 +245,9 @@ race:
 	@echo "Running race detection..."
 	go test -race ./...
 
-# Generate documentation
-## docs: Generate documentation
+## docs: Serve the local module documentation
 docs:
-	@echo "Generating documentation..."
-	@which godoc > /dev/null || go install golang.org/x/tools/cmd/godoc@latest
-	@echo "Documentation server will be available at http://localhost:6060"
-	godoc -http=:6060
+	go run golang.org/x/pkgsite/cmd/pkgsite@v0.8.0 -http=localhost:6060 -list=false .
 
 # Cross-platform build targets
 ## build-linux: Build for Linux (amd64)

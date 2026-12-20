@@ -250,6 +250,7 @@ failure message names the file to edit and the fix.
 | `TestReleaseChecksumFallback`              | Generate and verify a release manifest with only `shasum` on PATH (skipped without sh or shasum) |
 | `TestBuildCurrentOnWindows`                | Dry-run the PowerShell recipe for `build-current` and check its executable path (skipped without make) |
 | `TestToolPinsAgreeWithCI`                  | golangci-lint and govulncheck versions match `ci.yml`; neither is `@latest`   |
+| `TestDocsServerRecipe`                    | The docs command pins pkgsite and serves the local module on localhost |
 | `TestGoVersionAgreesWithGoMod`             | Go versions named in docs and the Dockerfile match `go.mod`                   |
 | `TestDistributionInputs` | Image digest pins, Makefile stamps and notice generation |
 | `TestDockerTargetArgs`                     | The Dockerfile accepts BuildKit's target OS and architecture without defaults |
