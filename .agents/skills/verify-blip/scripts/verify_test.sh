@@ -47,6 +47,22 @@ check_suite pass empty 1 'RESULT: FAIL' 'test: no tests ran'
 check_suite skip pass 0 'RESULT: PASS with SKIP' 'SKIP client-test: example.TestExample'
 check_suite pass skip 0 'RESULT: PASS with SKIP' 'SKIP test: example.TestExample'
 
+# Coverage reports a package pass even for a directory with no test files.
+summary="$(dirname "$verify")/test_results.py"
+echo example/cmd > "$tmp/testless"
+cat > "$tmp/events" <<'JSON'
+{"Action":"pass","Package":"example/cmd"}
+{"Action":"pass","Package":"example/server","Test":"TestRelay"}
+{"Action":"pass","Package":"example/server"}
+JSON
+python3 "$summary" test "$tmp/testless" < "$tmp/events"
+echo '{"Action":"pass","Package":"example/empty"}' >> "$tmp/events"
+if python3 "$summary" test "$tmp/testless" < "$tmp/events" > "$tmp/report" ||
+   ! grep -Fq 'no tests ran example/empty' "$tmp/report"; then
+  echo 'Expected an empty package with test files to fail' >&2
+  exit 1
+fi
+
 for state in missing mismatched; do
   dir="$tmp/$state"
   if STATE="$state" BLIP_VERIFY_ARTIFACTS="$dir" "$verify" shutdown > "$tmp/shutdown.log" ||

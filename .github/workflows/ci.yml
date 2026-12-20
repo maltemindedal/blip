@@ -47,11 +47,13 @@ jobs:
         shell: bash
         run: |
           events="$RUNNER_TEMP/test.json"
+          testless="$RUNNER_TEMP/no-test-files"
+          go list -f '{{if not (or .TestGoFiles .XTestGoFiles)}}{{.ImportPath}}{{end}}' ./... > "$testless"
           go test -json -race -shuffle=on -coverprofile=coverage.out -covermode=atomic ./... > "$events" || {
             cat "$events"
             exit 1
           }
-          python3 .agents/skills/verify-blip/scripts/test_results.py test < "$events"
+          python3 .agents/skills/verify-blip/scripts/test_results.py test "$testless" < "$events"
 
       - name: Exercise the binary and verifier
         run: .agents/skills/verify-blip/scripts/verify.sh smoke
