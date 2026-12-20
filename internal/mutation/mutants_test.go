@@ -2,6 +2,15 @@ package mutation
 
 var mutants = []mutant{
 	{
+		Name:   "a peer close reason can suppress a warning",
+		Origin: "8d84659 matched reset text anywhere in the error",
+		Edits: []edit{
+			{File: "internal/server/close_errors.go", Old: "import (", New: "import (\n\t\"strings\""},
+			{File: "internal/server/close_errors.go", Old: "return isSocketDisconnect(err)", New: `return strings.Contains(err.Error(), "connection reset by peer") || isSocketDisconnect(err)`},
+		},
+		Kills: []string{"TestCloseReasonDoesNotChooseLogLevel"},
+	},
+	{
 		Name:   "an evicted client can still publish",
 		Origin: "delayed writer trace from the relay readiness review",
 		Edits:  []edit{{File: "internal/server/hub.go", Old: "if msg.Sender != nil {", New: "if false {"}},

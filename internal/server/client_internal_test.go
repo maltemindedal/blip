@@ -7,7 +7,37 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/gorilla/websocket"
 )
+
+// TestCloseReasonDoesNotChooseLogLevel pins the warning level for unexpected close codes.
+// It replaces the process logger and must run serially.
+func TestCloseReasonDoesNotChooseLogLevel(t *testing.T) {
+	var logs bytes.Buffer
+	previous := log()
+	SetLogger(slog.New(slog.NewTextHandler(&logs, nil)))
+	t.Cleanup(func() { SetLogger(previous) })
+	c := &wsClient{addr: "127.0.0.1:1234"}
+	for _, tc := range []struct {
+		code int
+		text string
+		warn bool
+	}{
+		{websocket.CloseNormalClosure, "broken pipe", false},
+		{websocket.CloseGoingAway, "connection reset by peer", false},
+		{websocket.CloseProtocolError, "broken pipe", true},
+		{websocket.ClosePolicyViolation, "connection reset by peer", true},
+	} {
+		logs.Reset()
+		if !c.handleReadError(&websocket.CloseError{Code: tc.code, Text: tc.text}) {
+			t.Fatalf("close %d did not stop the reader", tc.code)
+		}
+		if got := strings.Contains(logs.String(), `level=WARN msg="websocket read error"`); got != tc.warn {
+			t.Errorf("close %d %q: want warning=%t, got %q", tc.code, tc.text, tc.warn, logs.String())
+		}
+	}
+}
 
 // TestRateLimitWarnsOncePerEpisode pins that a client flooding past its burst
 // costs one log line per throttling episode rather than one per discarded
