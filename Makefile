@@ -245,13 +245,9 @@ race:
 	@echo "Running race detection..."
 	go test -race ./...
 
-# Generate documentation
-## docs: Generate documentation
+## docs: Serve the local module documentation
 docs:
-	@echo "Generating documentation..."
-	@which godoc > /dev/null || go install golang.org/x/tools/cmd/godoc@latest
-	@echo "Documentation server will be available at http://localhost:6060"
-	godoc -http=:6060
+	go run golang.org/x/pkgsite/cmd/pkgsite@v0.8.0 -http=localhost:6060 -list=false .
 
 # Cross-platform build targets
 ## build-linux: Build for Linux (amd64)
@@ -344,9 +340,15 @@ build-all: build-linux build-linux-arm64 build-darwin build-darwin-arm64 build-w
 
 ## build-current: Build for current platform
 build-current:
+ifeq ($(OS),Windows_NT)
+	Write-Host "Building for current platform..."
+	$$env:CGO_ENABLED='0'; go build $(LDFLAGS) -o $(BUILD_DIR)/$(BINARY) $(MAIN_PATH)
+	Write-Host "Binary built for current platform: $(BUILD_DIR)/$(BINARY)"
+else
 	@echo Building for current platform...
 	@CGO_ENABLED=0 go build $(LDFLAGS) -o $(BUILD_DIR)/$(BINARY_NAME)$(shell go env GOEXE) $(MAIN_PATH)
 	@echo Binary built for current platform: $(BUILD_DIR)/$(BINARY_NAME)$(shell go env GOEXE)
+endif
 
 # Create release build
 ## release: Create optimized release build for all platforms
@@ -361,9 +363,9 @@ release: clean fmt vet lint test license-check
 	@echo Release builds created in $(BUILD_DIR)/
 	@for dir in $(LINUX_DIR) $(DARWIN_DIR) $(WINDOWS_DIR); do cp licenses.txt "$$dir/" || exit 1; done
 	@echo Creating checksums...
-	@cd $(LINUX_DIR) && (sha256sum * > checksums.txt 2>/dev/null || shasum -a 256 * > checksums.txt)
-	@cd $(DARWIN_DIR) && (sha256sum * > checksums.txt 2>/dev/null || shasum -a 256 * > checksums.txt)
-	@cd $(WINDOWS_DIR) && (sha256sum * > checksums.txt 2>/dev/null || shasum -a 256 * > checksums.txt)
+	@sh scripts/checksums.sh "$(LINUX_DIR)" "$(BINARY_NAME)-amd64" "$(BINARY_NAME)-arm64"
+	@sh scripts/checksums.sh "$(DARWIN_DIR)" "$(BINARY_NAME)-amd64" "$(BINARY_NAME)-arm64"
+	@sh scripts/checksums.sh "$(WINDOWS_DIR)" "$(BINARY_NAME)-amd64.exe" "$(BINARY_NAME)-arm64.exe"
 	@echo Checksums saved to each platform directory
 
 ## list-platforms: List all supported GOOS/GOARCH combinations

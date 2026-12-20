@@ -247,7 +247,10 @@ failure message names the file to edit and the fix.
 | `TestMakefileDocumentedTargetsHaveRules`   | Every `## name:` help comment is followed by its `name:` rule line            |
 | `TestMakefileDryRunsEveryDocumentedTarget` | `make -n <target>` succeeds for each documented target (skipped without make) |
 | `TestMakefilePreservesGoCaches`            | Unix and Windows dry runs of `clean`, `all`, `ci-local`, and `release` remove `./bin` without calling `go clean` (skipped without make) |
+| `TestReleaseChecksumFallback`              | Generate and verify a release manifest with only `shasum` on PATH (skipped without sh or shasum) |
+| `TestBuildCurrentOnWindows`                | Dry-run the PowerShell recipe for `build-current` and check its executable path (skipped without make) |
 | `TestToolPinsAgreeWithCI`                  | golangci-lint and govulncheck versions match `ci.yml`; neither is `@latest`   |
+| `TestDocsServerRecipe`                    | The docs command pins pkgsite and serves the local module on localhost |
 | `TestGoVersionAgreesWithGoMod`             | Go versions named in docs and the Dockerfile match `go.mod`                   |
 | `TestDistributionInputs` | Image digest pins, Makefile stamps and notice generation |
 | `TestDockerTargetArgs`                     | The Dockerfile accepts BuildKit's target OS and architecture without defaults |

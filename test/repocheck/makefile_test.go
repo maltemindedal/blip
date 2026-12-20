@@ -2,7 +2,9 @@ package repocheck
 
 import (
 	"context"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
@@ -127,6 +129,62 @@ func TestMakefilePreservesGoCaches(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// TestBuildCurrentOnWindows inspects the PowerShell recipe on any host.
+func TestBuildCurrentOnWindows(t *testing.T) {
+	t.Parallel()
+	if _, err := exec.LookPath("make"); err != nil {
+		t.Skip("make is not on PATH")
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "make", "-n", "OS=Windows_NT",
+		"VERSION=dev", "COMMIT=unknown", "BUILD_TIME=test", "build-current")
+	cmd.Dir = repoRoot(t)
+	cmd.Env = append(cmd.Environ(), "MAKEFLAGS=", "GNUMAKEFLAGS=", "MFLAGS=")
+	out, err := cmd.CombinedOutput()
+	if err != nil || !strings.Contains(string(out), "$env:CGO_ENABLED='0'; go build ") ||
+		!strings.Contains(string(out), "-o ./bin/blip.exe ./cmd/server") {
+		t.Errorf("Makefile: build-current needs a PowerShell build of blip.exe (%v):\n%s", err, out)
+	}
+}
+
+// TestReleaseChecksumFallback hides sha256sum and verifies the manifest even
+// when a previous checksums.txt is already in the output directory.
+func TestReleaseChecksumFallback(t *testing.T) {
+	t.Parallel()
+	shasum, lookupErr := exec.LookPath("shasum")
+	if lookupErr != nil {
+		t.Skip("shasum is not on PATH")
+	}
+	if _, err := exec.LookPath("sh"); err != nil {
+		t.Skip("sh is not on PATH")
+	}
+	dir := t.TempDir()
+	if err := os.Symlink(shasum, filepath.Join(dir, "shasum")); err != nil {
+		t.Fatal(err)
+	}
+	for _, file := range []string{"amd64", "arm64", "licenses.txt", "checksums.txt"} {
+		if err := os.WriteFile(filepath.Join(dir, file), []byte(file), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "sh", "-s", ".", "amd64", "arm64")
+	cmd.Stdin = strings.NewReader(readFile(t, "scripts/checksums.sh"))
+	cmd.Dir = dir
+	cmd.Env = append(cmd.Environ(), "PATH="+dir)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("generating checksums: %v: %s", err, out)
+	}
+	verify := exec.CommandContext(ctx, "shasum", "-a", "256", "-c", "checksums.txt")
+	verify.Dir = dir
+	out, err := verify.CombinedOutput()
+	if err != nil || string(out) != "amd64: OK\narm64: OK\nlicenses.txt: OK\n" {
+		t.Fatalf("verifying checksums: %v: %s", err, out)
 	}
 }
 

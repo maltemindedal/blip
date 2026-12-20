@@ -13,7 +13,7 @@ Use a POSIX environment for release and license recipes. GNU Make is required on
 | --------------------- | ------------------------------------------------------------------------ |
 | `build`               | `fmt` + `vet`, then build to `bin/blip` (`bin/blip.exe` on Windows)   |
 | `build-raw`           | Same build without the `fmt`/`vet` prerequisites                         |
-| `build-current`       | Build for the host platform with `CGO_ENABLED=0`                         |
+| `build-current`       | Build for the host with `CGO_ENABLED=0` using PowerShell on Windows (`bin/blip.exe`) or the POSIX shell elsewhere |
 | `build-linux`         | Cross-compile → `bin/linux/blip-amd64`                                  |
 | `build-linux-arm64`   | Cross-compile → `bin/linux/blip-arm64`                                  |
 | `build-darwin`        | Cross-compile → `bin/MacOS/blip-amd64`                                  |
@@ -75,7 +75,12 @@ preserve Go's shared build, test, and module caches. The three aggregate targets
 `install-tools` installs golangci-lint, govulncheck, gosec, goimports, and air with `go install`,
 each at a pinned version (golangci-lint and govulncheck at the versions CI uses).
 
-`docs` starts a local `godoc` server on <http://localhost:6060>.
+`make docs` serves this module with the Makefile's pinned version of `pkgsite`.
+Open [the server package](http://localhost:6060/github.com/maltemindedal/blip/internal/server)
+after the listener starts. The first run downloads the tool through Go's module cache.
+Pkgsite may look up the module path and version on deps.dev for an external link.
+Include the module path in `GOPRIVATE` to suppress that lookup for private modules.
+Stop the server with Ctrl+C. For terminal output use `go doc ./internal/server`.
 
 `deps-graph` needs Graphviz on `PATH`.
 

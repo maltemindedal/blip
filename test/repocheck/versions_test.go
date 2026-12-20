@@ -106,9 +106,8 @@ func golangciVersionInCI(ci string) string {
 // is separate because a file that says @latest never disagrees with a file
 // that also says @latest.
 //
-// It covers only these two tools. The Makefile's godoc install
-// is unpinned and not checked. A pin written in a form the patterns above do
-// not match is not seen.
+// It covers only these two tools. TestDocsServerRecipe checks pkgsite.
+// A pin written in a form the patterns above do not match is not seen.
 func TestToolPinsAgreeWithCI(t *testing.T) {
 	t.Parallel()
 	ci := readFile(t, ".github/workflows/ci.yml")
@@ -133,9 +132,20 @@ func TestToolPinsAgreeWithCI(t *testing.T) {
 	}
 }
 
+func TestDocsServerRecipe(t *testing.T) {
+	t.Parallel()
+	recipe := regexp.MustCompile(`(?m)^\s*@?go run golang\.org/x/pkgsite/cmd/pkgsite@v\d+\.\d+\.\d+ -http=localhost:6060 -list=false \.\s*$`)
+	if !recipe.MatchString(readFile(t, "Makefile")) {
+		t.Error("Makefile: run a pinned pkgsite for the local module on localhost:6060")
+	}
+}
+
 func TestDistributionInputs(t *testing.T) {
 	t.Parallel()
 	makefile := readFile(t, "Makefile")
+	if strings.Count(makefile, "sh scripts/checksums.sh") != 3 {
+		t.Error("Makefile: generate checksums from explicit release files for Linux, macOS and Windows")
+	}
 	for _, fragment := range []string{"--build-arg VERSION=$(VERSION)", "--build-arg COMMIT=$(COMMIT)", "git show -s --format=%cI HEAD", "sh scripts/notices.sh"} {
 		if !strings.Contains(makefile, fragment) {
 			t.Errorf("Makefile: missing %q in distribution recipes", fragment)
