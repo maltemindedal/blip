@@ -13,8 +13,9 @@ Know these before exposing the server:
   token before proxying `/ws`.
 - **No TLS.** The server speaks plain HTTP. TLS termination belongs to a reverse proxy. See
   [Deploying to production](deploying-to-production.md).
-- **No per-IP connection limit.** Rate limiting is per connection, so one client can open many
-  connections and multiply its budget. Cap concurrent connections per IP at the proxy.
+- **No per-client or global connection limit in the binary.** Each new connection gets its
+  own message budget. Cap concurrent upgrades at the proxy, both across the audience and
+  per [source IP](deploying-to-production.md#nginx) or [client certificate](deploying-to-production.md#restricted-deployment).
 - **No content filtering.** Message bodies are relayed as-is. The server re-encodes them with
   `encoding/json`, so HTML metacharacters arrive escaped as `\u003c`/`\u003e`/`\u0026`, but that
   is a JSON transport detail, not sanitization: a rendering client must still escape on output. The
@@ -121,11 +122,11 @@ which CI reads directly — plus the `Dockerfile`, the README, and the docs that
 
 - [ ] TLS terminated at the proxy; clients dial `wss://`
 - [ ] `ALLOWED_ORIGINS` lists real origins, no `*`
-- [ ] `SERVER_PORT` bound to loopback, direct access firewalled
+- [ ] Host listener bound to loopback or container backend isolated without a published port
 - [ ] `/test` blocked at the proxy
 - [ ] Authentication enforced in front of `/ws`, if the data warrants it
 - [ ] Rate limit and message size sized for the workload
-- [ ] Per-IP connection cap at the proxy
+- [ ] Per-client and overall connection caps tested at the proxy
 - [ ] `govulncheck` green; Go toolchain current
 - [ ] Logs shipped and alerting on blocked-origin and rate-limit lines
 

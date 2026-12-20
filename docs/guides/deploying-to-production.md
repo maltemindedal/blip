@@ -56,13 +56,15 @@ CA, disallowed Origin and public routes. After one certificate reaches its three
 limit, a second certificate on the same host connects and relays a message to the first.
 Production CA policy, network reachability and workload capacity require separate tests.
 
-The standalone Nginx and Caddy snippets below demonstrate TLS transport only. Supply audience
-authorization and connection admission before using them with restricted data.
+The standalone Nginx and Caddy examples below expose only `/` and `/ws` over HTTPS.
+Neither authenticates clients. Add admission controls for the intended audience before
+using either with restricted data.
 
 ## Checklist
 
 - [ ] Build a stripped binary (`make release`) or image (`docker build`)
-- [ ] `SERVER_PORT=127.0.0.1:8080` so the process is unreachable from outside the host
+- [ ] Bind a host process to `127.0.0.1:8080` or keep the container backend on a private network without a published port
+- [ ] Set and test connection limits per client and across the relay
 - [ ] `ALLOWED_ORIGINS` set to your real front-end origins — never `*`
 - [ ] Reverse proxy configured with WebSocket upgrade headers and long read timeouts
 - [ ] TLS certificate installed and auto-renewing
@@ -87,9 +89,22 @@ does not cover `https://www.example.com`. See the
 
 ## Nginx
 
-`/etc/nginx/sites-available/blip`:
+Include the following file in the Nginx `http` context. On hosts using
+`/etc/nginx/sites-available/blip`, install the certificate and key at the configured paths
+before enabling the site. Replace the example hostname and certificate paths throughout.
+
+The [connection limits](https://nginx.org/en/docs/http/ngx_http_limit_conn_module.html)
+below allow ten concurrent `/ws` requests per source IP and 100 total for this virtual
+server. Excess requests receive HTTP 429. These sample limits apply after the request
+headers have been read. They do not bound incomplete handshakes or traffic to `/`.
+Use them when Nginx sees the client address directly. Users behind a shared NAT can
+consume the same allowance. Behind another proxy, verify trusted address forwarding
+or use the [certificate-based example](#restricted-deployment).
 
 ```nginx
+limit_conn_zone $binary_remote_addr zone=blip_ip:1m;
+limit_conn_zone $server_name zone=blip_server:1m;
+
 upstream blip_backend {
     server 127.0.0.1:8080;
 }
@@ -110,7 +125,10 @@ server {
     add_header Referrer-Policy "strict-origin-when-cross-origin" always;
 
     location = /ws {
-        proxy_pass http://blip_backend;
+        limit_conn blip_ip 10;
+        limit_conn blip_server 100;
+        limit_conn_status 429;
+        proxy_pass http://blip_backend/ws;
         proxy_http_version 1.1;
 
         # Required for the upgrade to succeed
@@ -123,21 +141,20 @@ server {
         proxy_set_header X-Forwarded-For   $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
 
-        # WebSockets are long-lived; the default 60s read timeout would cut them
+        # Allow idle connections to receive Blip's 54-second pings.
         proxy_read_timeout 86400;
         proxy_send_timeout 86400;
         proxy_buffering    off;
     }
 
-    # Development page — not for production
-    location /test { return 404; }
-
-    location / {
-        proxy_pass http://blip_backend;
+    location = / {
+        proxy_pass http://blip_backend/;
         proxy_set_header Host            $host;
         proxy_set_header X-Real-IP       $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
     }
+
+    location / { return 404; }
 
     access_log /var/log/nginx/blip-access.log;
     error_log  /var/log/nginx/blip-error.log;
@@ -161,94 +178,84 @@ strips it.
 
 ## Caddy
 
-Caddy obtains and renews certificates automatically and needs no special WebSocket configuration.
+Caddy handles WebSocket upgrades automatically. The [route blocks](https://caddyserver.com/docs/caddyfile/directives/handle)
+limit forwarding to the two public paths. Enforce per-client and aggregate connection
+limits upstream of this example.
 
 ```caddy
 chat.example.com {
-    header {
-        Strict-Transport-Security "max-age=31536000; includeSubDomains"
-        X-Frame-Options "DENY"
-        X-Content-Type-Options "nosniff"
-        Referrer-Policy "strict-origin-when-cross-origin"
-    }
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Frame-Options "DENY"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+	}
 
-    respond /test 404
+	@relay path / /ws
+	handle @relay {
+		reverse_proxy 127.0.0.1:8080
+	}
+	handle {
+		respond 404
+	}
 
-    reverse_proxy localhost:8080
-
-    log {
-        output file /var/log/caddy/blip.log
-        format json
-    }
+	log {
+		output file /var/log/caddy/blip.log
+		format json
+	}
 }
 ```
 
 ## TLS with Let's Encrypt
 
-For Nginx:
+Start with a working HTTP site for the domain. Use [Certbot's Nginx plugin](https://eff-certbot.readthedocs.io/en/stable/using.html#nginx)
+to obtain the certificate before loading the HTTPS configuration above. Check that
+the generated paths match the site.
 
 ```bash
 sudo apt install certbot python3-certbot-nginx
-sudo certbot --nginx -d chat.example.com
+sudo certbot certonly --nginx -d chat.example.com
 sudo certbot renew --dry-run
 ```
 
-Certbot installs its own renewal timer. Caddy handles renewal internally — nothing to configure.
+Verify that automatic renewal is scheduled and that Nginx reloads the renewed certificate.
+Caddy handles renewal internally.
 
 Once TLS is live, clients dial `wss://chat.example.com/ws`. Browsers refuse plain `ws://` from an
 HTTPS page.
 
 ## systemd
 
-`/etc/systemd/system/blip.service`:
+Use the [system service](../../deploy/blip.service) for a Linux host with a local reverse
+proxy. The service runs as `blip` and sends logs to the journal. Keep the executable, parent
+directories and configuration under root ownership. Blip needs no write access to them.
+[ProtectSystem=strict](https://www.freedesktop.org/software/systemd/man/latest/systemd.exec.html#ProtectSystem=)
+also makes the installation read-only inside the service.
 
-```ini
-[Unit]
-Description=Blip WebSocket Server
-Documentation=https://github.com/maltemindedal/blip
-After=network.target
-
-[Service]
-Type=simple
-User=blip
-Group=blip
-WorkingDirectory=/opt/blip
-ExecStart=/opt/blip/bin/blip
-Restart=always
-RestartSec=10
-
-Environment=SERVER_PORT=127.0.0.1:8080
-Environment=ALLOWED_ORIGINS=https://chat.example.com
-# or: EnvironmentFile=/etc/blip/blip.env
-
-# Shutdown drains HTTP then the hub, up to 30s total
-TimeoutStopSec=45
-
-NoNewPrivileges=true
-PrivateTmp=true
-ProtectSystem=strict
-ProtectHome=true
-ReadWritePaths=/opt/blip
-LimitNOFILE=65536
-
-StandardOutput=journal
-StandardError=journal
-SyslogIdentifier=blip
-
-[Install]
-WantedBy=multi-user.target
-```
+These are first-install commands for a verified Linux amd64 binary. On ARM64 use
+`bin/linux/blip-arm64`. Replace the example origin before starting the service.
+If the dedicated account and group already exist, skip `useradd`.
 
 ```bash
-sudo useradd -r -s /bin/false blip
-sudo mkdir -p /opt/blip/bin
-sudo cp bin/linux/blip-amd64 /opt/blip/bin/blip
-sudo chown -R blip:blip /opt/blip
-
+sudo useradd --system --user-group --no-create-home --shell /bin/false blip
+sudo install -d -o root -g root -m 0755 /opt/blip /opt/blip/bin
+sudo install -o root -g root -m 0755 bin/linux/blip-amd64 /opt/blip/bin/blip
+sudo install -d -o root -g root -m 0750 /etc/blip
+printf '%s\n' 'ALLOWED_ORIGINS=https://chat.example.com' | sudo install -o root -g root -m 0600 /dev/stdin /etc/blip/blip.env
+sudo install -o root -g root -m 0644 deploy/blip.service /etc/systemd/system/blip.service
+sudo systemd-analyze verify /etc/systemd/system/blip.service
+sudo systemctl daemon-reload
 sudo systemctl enable --now blip
 sudo systemctl status blip
 sudo journalctl -u blip -f
 ```
+
+For an existing installation, stop the service before replacement. If `blip` owned the old
+installation, move it aside and install a verified binary into fresh root-owned directories.
+Preserve the reviewed origin list in `/etc/blip/blip.env`. The unit requires that file.
+Leave `SERVER_PORT` out of it to keep the unit's loopback binding. Check permissions with
+`stat -c '%U %G %a %n' /opt/blip /opt/blip/bin /opt/blip/bin/blip` and expect `root root 755`
+on all three paths. Reload systemd and start the service after updating the unit.
 
 systemd sends `SIGTERM` on stop, which triggers the graceful shutdown path: stop accepting
 connections, close the HTTP server (15s budget), then close every WebSocket connection (15s budget),
