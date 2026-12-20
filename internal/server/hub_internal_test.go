@@ -650,3 +650,55 @@ func TestHubIgnoresEvictedSender(t *testing.T) {
 		t.Fatalf("evicted sender affected remaining client: %q closed=%t", got, closed)
 	}
 }
+
+// TestRegistryTraces compares every five-step sequence of two publishers and
+// two readers against a one-slot mailbox model. The registry runs synchronously
+// here. Socket scheduling and shutdown are exercised by separate tests.
+func TestRegistryTraces(t *testing.T) {
+	t.Parallel()
+	const actions = "ABab" // Uppercase publishes, lowercase drains that client's inbox.
+	const depth = 5
+	for trace := range 1 << (2 * depth) {
+		r := newRegistry()
+		peers := [2]*fakeClient{newFakeClient("A", 1), newFakeClient("B", 1)}
+		for _, peer := range peers {
+			r.add(peer)
+		}
+		var queued [2]string
+		var evicted [2]bool
+		var steps string
+		check := func(i int) {
+			got, closed := drain(peers[i])
+			var want [][]byte
+			if queued[i] != "" {
+				want = [][]byte{[]byte(queued[i])}
+			}
+			if closed != evicted[i] || !reflect.DeepEqual(got, want) {
+				t.Fatalf("trace %s peer %s: got %q closed=%t, want %q closed=%t",
+					steps, peers[i].addr, got, closed, want, evicted[i])
+			}
+			queued[i] = ""
+		}
+		for step := range depth {
+			action := (trace >> (2 * step)) & 3
+			steps += string(actions[action])
+			peer := action & 1
+			if action >= 2 {
+				check(peer)
+				continue
+			}
+			r.handleBroadcast(broadcastMessage{Sender: peers[peer], Payload: []byte(steps)})
+			other := 1 - peer
+			if evicted[peer] || evicted[other] {
+				continue
+			}
+			if queued[other] != "" {
+				evicted[other] = true
+			} else {
+				queued[other] = steps
+			}
+		}
+		check(0)
+		check(1)
+	}
+}

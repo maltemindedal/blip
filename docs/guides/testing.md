@@ -27,6 +27,20 @@ To reproduce locally use `go test -race -shuffle=on -count=20 ./test/integration
 regression corpus that exposes a bug. The fuzzer compares JSON acceptance and output bytes
 against the standard library. The WebSocket layer separately checks text validity.
 
+## Contract checks
+
+[requirements.json](../requirements.json) links selected requirements to files and
+test names. Run `go test -count=1 -run '^(TestRequirementLinks|TestCIActionPins)$' ./test/repocheck`
+after changing these links or CI action versions. The link check catches missing files,
+missing test declarations and duplicate IDs. Review the assertions separately. A link
+to a deployment test still requires running the Docker check.
+
+Run `go test -race -run '^TestRegistryTraces$' ./internal/server` for the registry model.
+It compares the implementation with a one-slot mailbox for each of two clients over
+all 1,024 five-action traces of publishes and reads. It compares records and queue
+closure at reads and at the end of each trace. It does not prove liveness or explore
+concurrent socket schedules. Keep real-socket, race and shutdown tests alongside it.
+
 ## Layout
 
 Tests live in two places, split by what they reach: the package's unexported code, or the running

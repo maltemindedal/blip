@@ -1,6 +1,8 @@
 # AGENTS.md
 
-Blip is a single-binary WebSocket relay: a message sent to `/ws` reaches every other connected client. A change here usually has to protect race-free hub shutdown, the allocation-free per-message hot path, wire output byte-identical to `encoding/json`, and docs that mirror the code.
+Blip is a single-binary WebSocket relay. Delivery to other peers is best effort. Preserve race-free hub shutdown, the allocation budgets below, wire output byte-identical to `encoding/json` and docs that mirror the code.
+
+Read [architecture decisions](docs/architecture/decisions.md) for scope and [requirements](docs/requirements.json) for the relevant test names. Keep IDs stable. Update affected statements, links and assertions together. Use a separate worktree per parallel task and coordinate changes to shared contracts, workflow pins and the hub lifecycle.
 
 ## Commands
 
@@ -29,6 +31,7 @@ A failing check names the file to edit. When an agent breaks a rule that nothing
 
 | Rule | Enforced by |
 | --- | --- |
+| Requirement IDs are unique and refer to source files and test declarations. Workflow actions use commit pins | `TestRequirementLinks`, `TestCIActionPins` |
 | `handleBroadcast`, `rateLimiter.allow` and `originPolicy.checkOrigin` make 0 allocations; `normalizeMessage` makes 1 for a canonical message | `TestHubBroadcastDoesNotAllocate`, `TestRateLimiterAllowDoesNotAllocate`, `TestOriginCheckDoesNotAllocate`, `TestNormalizeMessageAllocatesOnlyThePayload`. The benchmarks assert nothing |
 | Only the hub's run loop touches the client map | The compiler: the map is in a `registry` local to `Hub.run` |
 | Code past `New` never names the raw `Config`; every `Config` field reaches the settings | `TestRawConfigStopsAtTheBoundary`, `TestEveryConfigFieldReachesTheSettings` |

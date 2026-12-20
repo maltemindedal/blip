@@ -1,0 +1,80 @@
+[
+  {
+    "id": "HUB-001",
+    "statement": "Only the running hub owns the live registry. Repeated unregister is safe.",
+    "source": "internal/server/hub.go",
+    "tests": ["TestHubUnregisterOfAGoneClientIsANoOp"]
+  },
+  {
+    "id": "HUB-002",
+    "statement": "Exclude the publishing connection from delivery.",
+    "source": "internal/server/hub.go",
+    "tests": ["TestHubBroadcastSkipsTheSender", "TestWebSocketMessageBroadcasting"]
+  },
+  {
+    "id": "HUB-003",
+    "statement": "Enqueue once per eligible peer with room.",
+    "source": "internal/server/hub.go",
+    "tests": ["TestHubBroadcastReachesEveryOtherClient", "TestRegistryTraces"]
+  },
+  {
+    "id": "HUB-004",
+    "statement": "Evict a full recipient without blocking healthy clients.",
+    "source": "internal/server/hub.go",
+    "tests": ["TestHubDropsClientWithAFullInbox"]
+  },
+  {
+    "id": "HUB-005",
+    "statement": "Ignore publications from an evicted sender even before its socket closes.",
+    "source": "internal/server/hub.go",
+    "tests": ["TestHubIgnoresEvictedSender", "TestRegistryTraces"]
+  },
+  {
+    "id": "WIRE-001",
+    "statement": "Match JSON decoding into Message followed by standard-library marshaling.",
+    "source": "internal/server/message_json.go",
+    "tests": ["TestNormalizeMessageMatchesEncodingJSON", "FuzzNormalizeMessage"]
+  },
+  {
+    "id": "WIRE-002",
+    "statement": "Separate queued records with a single LF and no trailing separator.",
+    "source": "internal/server/client.go",
+    "tests": ["TestWriteFrameCoalescesTheQueue", "TestDefaultBatchSize", "TestGoExampleReadsBatch"]
+  },
+  {
+    "id": "WIRE-003",
+    "statement": "Terminate invalid UTF-8 text before forwarding.",
+    "source": "internal/server/client.go",
+    "tests": ["TestInvalidTextClosesBeforeBroadcast"]
+  },
+  {
+    "id": "SEC-001",
+    "statement": "Reject missing and disallowed origins.",
+    "source": "internal/server/origin.go",
+    "tests": ["TestOriginPolicyAllows", "TestOriginValidationEdgeCases"]
+  },
+  {
+    "id": "SEC-002",
+    "statement": "The restricted deployment requires a client certificate and limits concurrent upgrades per certificate.",
+    "source": "deploy/nginx.conf",
+    "tests": ["TestRestrictedRelay"]
+  },
+  {
+    "id": "LIFE-001",
+    "statement": "Drain HTTP before the hub on service exit.",
+    "source": "internal/server/service.go",
+    "tests": ["TestServeStopsAcceptingBeforeItStopsTheHub", "TestShutdownStopsAcceptingBeforeDrainingClients"]
+  },
+  {
+    "id": "LIFE-002",
+    "statement": "Wait for owned client pumps within the shutdown budget and report a timeout.",
+    "source": "internal/server/hub.go",
+    "tests": ["TestHubShutdownWaitsForItsClients", "TestShutdownWithActiveMessages"]
+  },
+  {
+    "id": "PERF-001",
+    "statement": "Maintain allocation budgets for healthy fan-out, throttling, canonical origins and canonical messages.",
+    "source": "docs/architecture/overview.md",
+    "tests": ["TestHubBroadcastDoesNotAllocate", "TestRateLimiterAllowDoesNotAllocate", "TestOriginCheckDoesNotAllocate", "TestNormalizeMessageAllocatesOnlyThePayload"]
+  }
+]
