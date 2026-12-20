@@ -1,6 +1,11 @@
 # VS Code Configuration Notes
 
-## Cleaning build artifacts
+## Building, running and cleaning
+
+Run **Build (Current Platform)** before **Run Server**. The build runs from the
+workspace root and the server task starts the executable directly, including
+when the workspace path contains spaces. Windows builds with Go directly.
+Other platforms use `make build-current`.
 
 **Clean Build Artifacts** removes the workspace's `bin` directory and preserves
 `tmp` and `coverage.out`. Windows uses PowerShell 7 (`pwsh`) directly. Other
